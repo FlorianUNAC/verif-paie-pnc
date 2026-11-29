@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Vérif'Paie PNC · UNAC</title>
+<meta name="description" content="Contrôlez votre bulletin de paie PNC Air France : primes de vol, heures créditées, heures supplémentaires, minimum garanti. Calcul sur votre appareil, aucune donnée envoyée.">
+<meta name="theme-color" content="#4F1530">
+<link rel="icon" href="icons/favicon.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-title" content="Vérif'Paie">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<header class="hero">
+  <div class="in">
+    <img class="logo" src="img/logo-unac-blanc.png" alt="UNAC">
+    <div>
+      <h1>Vérif'Paie <span>PNC</span></h1>
+      <p>Contrôlez votre bulletin de paie Air France : heures créditées, primes de vol, heures sup, minimum garanti.</p>
+      <div class="badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Tout reste sur votre appareil : rien n'est envoyé</div>
+    </div>
+    <img class="picto" src="img/pieces.png" alt="">
+  </div>
+</header>
+
+<nav class="etapes" aria-label="Étapes">
+  <ol>
+    <li><button data-aller="1" class="on"><span class="n">1</span><span><b>Mon profil</b><small>Contrat et taux</small></span></button></li>
+    <li><button data-aller="2"><span class="n">2</span><span><b>Mon activité</b><small>Heures créditées</small></span></button></li>
+    <li><button data-aller="3"><span class="n">3</span><span><b>Mon bulletin</b><small>Lignes de paie</small></span></button></li>
+    <li><button data-aller="4"><span class="n">4</span><span><b>Résultat</b><small>Écarts et réclamation</small></span></button></li>
+  </ol>
+</nav>
+
+<main>
+  <div class="impression">
+    <img src="img/logo-unac-couleur.png" alt="UNAC">
+    <div><h1>Vérif'Paie PNC</h1><p id="imp-sous"></p></div>
+  </div>
+
+  <!-- ÉTAPE 1 -->
+  <section class="etape on" id="etape-1">
+    <div class="grille">
+      <div class="col">
+        <div class="carte">
+          <h2><span class="pastille"></span>Quel bulletin contrôlez-vous ?</h2>
+          <p class="aide">Les éléments fixes sont payés le mois même ; les primes de vol et les heures sup le mois suivant (M+1).</p>
+          <div class="champs">
+            <label class="champ"><span>Bulletin de paie de</span><select id="moisPaie"></select></label>
+            <label class="champ"><span>Année</span><select id="anneePaie"></select></label>
+          </div>
+          <div class="note" id="note-mois"></div>
+        </div>
+
+        <div class="carte">
+          <h2><span class="pastille"></span>Mon contrat</h2>
+          <p class="aide">Ces choix fixent le coefficient de primes de vol, le minimum garanti et le seuil d'heures sup.</p>
+          <div class="ligne-seg">
+            <div class="champ"><span>Régime</span><div class="seg" data-champ="regime"><button data-v="MC" class="on">Moyen-courrier</button><button data-v="LC">Long-courrier</button></div></div>
+            <div class="champ"><span>Fonction</span><div class="seg" data-champ="fonction"><button data-v="HST" class="on">HST / STW</button><button data-v="CC">CC</button><button data-v="CCP">CCP</button></div></div>
+          </div>
+          <div class="champs">
+            <label class="champ" id="bloc-classe" hidden><span>Classe CC / CCP</span><select id="classe"><option value="HC">Hors classe</option><option value="C1">1re classe</option><option value="C2" selected>2e classe</option></select></label>
+            <label class="champ"><span>Temps de travail</span><select id="tempsAlterne"><option value="">Temps plein</option><option value="26">Temps alterné 26/30</option><option value="23">Temps alterné 23/30</option><option value="20">Temps alterné 20/30</option></select></label>
+          </div>
+        </div>
+
+        <div class="carte">
+          <h2><span class="pastille"></span>Mes taux de paie</h2>
+          <p class="aide">Recopiez-les depuis un bulletin récent : ils dépendent de votre emploi, classe et échelon.</p>
+          <div class="champs">
+            <label class="champ"><span>Traitement fixe mensuel</span><div class="suffixe"><input id="tf" inputmode="decimal" placeholder="ex. 2 150,00"><i>€</i></div><small>Montant de la ligne « traitement fixe », temps plein.</small></label>
+            <label class="champ"><span>Valeur d'une PV</span><div class="suffixe"><input id="pvei" inputmode="decimal" placeholder="ex. 18,42"><i>€</i></div><small>Le « taux » de la ligne primes de vol (entre 11 et 25 €).</small></label>
+            <label class="champ" id="bloc-prime" hidden><span>Prime de fonction</span><div class="suffixe"><input id="primeFonction" inputmode="decimal"><i>€</i></div><small id="aide-prime"></small></label>
+            <label class="champ"><span>Moyenne mensuelle des PV (12 mois)</span><div class="suffixe"><input id="moyennePV12" inputmode="decimal" placeholder="facultatif"><i>€</i></div><small>Sert à estimer les jours de congés (SGMM).</small></label>
+          </div>
+          <div style="margin-top:14px;display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center">
+            <label class="coche"><input type="checkbox" id="memo" checked> Mémoriser mon profil sur cet appareil</label>
+            <button class="btn fin" id="effacer" type="button">Effacer mes données</button>
+          </div>
+        </div>
+      </div>
+
+      <aside class="col">
+        <div class="carte" style="background:var(--rose-clair);box-shadow:none">
+          <h2 style="font-size:16px">Comment ça marche</h2>
+          <p class="aide" style="margin:6px 0 10px">Préparez votre <b>bulletin de paie</b> et votre <b>relevé d'activité</b> (CREW) du mois d'activité contrôlé.</p>
+          <ol style="margin:0;padding-left:18px;font-size:13.5px;color:var(--framboise);display:grid;gap:6px">
+            <li>Votre profil et vos taux.</li>
+            <li>Vos heures créditées, ou vos rotations une par une.</li>
+            <li>Les lignes du bulletin (import PDF possible).</li>
+            <li>L'outil recalcule ce qui est dû et prépare votre réclamation.</li>
+          </ol>
+          <button class="btn sec" id="exemple" type="button" style="margin-top:14px;width:100%">Voir un exemple rempli</button>
+        </div>
+      </aside>
+    </div>
+    <div class="actions"><span></span><div class="d"><button class="btn prim" data-aller="2">Mon activité <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div></div>
+  </section>
+
+  <!-- ÉTAPE 2 -->
+  <section class="etape" id="etape-2">
+    <div class="grille">
+      <div class="col">
+        <div class="carte">
+          <h2><span class="pastille"></span><span>Mes heures créditées · <span id="titre-activite"></span></span></h2>
+          <p class="aide">Avec vos totaux du relevé d'activité, ou rotation par rotation pour recalculer vous-même les heures créditées.</p>
+          <div class="seg" data-champ="mode" style="margin-bottom:16px"><button data-v="rapide" class="on">J'ai mes totaux</button><button data-v="detail">Rotation par rotation</button></div>
+
+          <div id="mode-rapide">
+            <div class="champs">
+              <label class="champ"><span>HC rémunérées vol</span><input id="hcVolR" inputmode="decimal" placeholder="ex. 78,40"><small>Total des heures créditées rémunérées des rotations du mois.</small></label>
+              <label class="champ"><span>HC décomptées vol</span><input id="hcVolD" inputmode="decimal" placeholder="= rémunérées si vide"><small>Servent au seuil d'heures sup (temps réalisé si supérieur).</small></label>
+              <label class="champ"><span>Heures de vol de nuit</span><input id="nuit" inputmode="decimal" placeholder="ex. 6h30"><small id="aide-nuit">MC : de 21 h à 9 h. Majorées de 50 %.</small></label>
+              <label class="champ"><span>Étapes de plus de 10 h</span><input id="vols10" placeholder="ex. 11h20 ; 12h05"><small>Temps de vol de chaque étape concernée, séparés par « ; ».</small></label>
+            </div>
+          </div>
+
+          <div id="mode-detail" hidden>
+            <div id="rotations"></div>
+            <button class="btn sec" id="ajout-rotation" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Ajouter une rotation</button>
+            <p class="aide" style="margin:12px 0 0">Durées au format 2h35, 2:35 ou 2,58. <b>Réf.</b> : temps de vol de référence (programmé) ; <b>Réalisé</b> : bloc-bloc ; <b>MEP</b> : étape en mise en place.</p>
+          </div>
+        </div>
+
+        <div class="carte">
+          <h2><span class="pastille"></span>Activité sol</h2>
+          <div class="champs">
+            <label class="champ"><span>Journées sol</span><input id="joursSol" inputmode="decimal" placeholder="0"><small>Stage, visite médicale… 4 HC chacune.</small></label>
+            <label class="champ"><span>Demi-journées sol</span><input id="demiJoursSol" inputmode="decimal" placeholder="0"><small>4 h maximum. 2 HC chacune.</small></label>
+            <label class="champ"><span>Réserves non déclenchées</span><input id="reserves" inputmode="decimal" placeholder="0"><small>3 HC chacune.</small></label>
+            <label class="champ"><span>E-learning programmé</span><input id="elearning" inputmode="decimal" placeholder="0h00"><small>Payé à 70 %, non décompté.</small></label>
+          </div>
+        </div>
+
+        <div class="carte">
+          <h2><span class="pastille"></span>Absences du mois d'activité</h2>
+          <p class="aide">En jours calendaires. Elles réduisent le minimum garanti et le seuil d'heures sup (2,5 h par jour).</p>
+          <div class="champs">
+            <label class="champ"><span>Congés annuels</span><input id="conges" inputmode="decimal" placeholder="0"></label>
+            <label class="champ"><span>Maladie</span><input id="maladie" inputmode="decimal" placeholder="0"><label class="coche" style="font-size:12.5px;margin-top:2px"><input type="checkbox" id="maladieLongue"> Arrêt de plus de 10 jours</label></label>
+            <label class="champ"><span>Accident du travail, maternité, congé familial</span><input id="at" inputmode="decimal" placeholder="0"></label>
+            <label class="champ"><span>Inaptitude temporaire</span><input id="inaptitude" inputmode="decimal" placeholder="0"></label>
+            <label class="champ"><span>Sans solde / non-activité</span><input id="sansSolde" inputmode="decimal" placeholder="0"></label>
+            <label class="champ"><span>Jours non payés sur le fixe</span><input id="joursNonPayesFixe" inputmode="decimal" placeholder="0"><small>Sur le mois de paie (sans solde, temps alterné).</small></label>
+          </div>
+        </div>
+
+        <div class="carte" id="bloc-ccdecl">
+          <h2><span class="pastille"></span>Déclenché(e) CC ?</h2>
+          <div class="champs">
+            <label class="champ"><span>HCV effectuées en CC</span><input id="hcvCC" inputmode="decimal" placeholder="0"><small>Prime de 20 € brut par heure créditée vol décomptée.</small></label>
+          </div>
+        </div>
+      </div>
+
+      <aside class="col">
+        <div class="recap" id="recap"></div>
+      </aside>
+    </div>
+    <div class="actions"><button class="btn fin" data-aller="1">← Mon profil</button><div class="d"><button class="btn prim" data-aller="3">Mon bulletin <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div></div>
+  </section>
+
+  <!-- ÉTAPE 3 -->
+  <section class="etape" id="etape-3">
+    <div class="col">
+      <div class="carte">
+        <h2><span class="pastille"></span>Importer mon bulletin</h2>
+        <p class="aide">Le PDF est lu dans votre navigateur et n'est envoyé nulle part. Vérifiez ensuite chaque ligne détectée.</p>
+        <label class="depot" id="depot">
+          <img src="img/factures.png" alt="">
+          <span><b>Déposer le PDF de mon bulletin</b><small>ou cliquer pour le choisir · PDF texte (pas un scan)</small></span>
+          <input type="file" id="fichier" accept="application/pdf,.pdf" hidden>
+        </label>
+        <div class="msg-import" id="msg-import"></div>
+      </div>
+
+      <div class="carte">
+        <h2><span class="pastille"></span><span>Lignes du bulletin · <span id="titre-paie"></span></span></h2>
+        <p class="aide">Saisissez au moins le <b>traitement fixe</b>, toutes les lignes de <b>primes de vol</b> (PV, nuit, garantie…) et les <b>heures sup</b>. Le nombre et le taux permettent de contrôler chaque calcul.</p>
+        <table class="tab tab-bulletin">
+          <thead><tr><th>Libellé</th><th>Nature</th><th>Nombre</th><th>Taux</th><th>Montant</th><th></th></tr></thead>
+          <tbody id="lignes"></tbody>
+        </table>
+        <div class="ajout">
+          <button class="btn sec" data-ajout="fixe" type="button">+ Traitement fixe</button>
+          <button class="btn sec" data-ajout="pv" type="button">+ Primes de vol</button>
+          <button class="btn sec" data-ajout="hs" type="button">+ Heures sup</button>
+          <button class="btn sec" data-ajout="fonction" type="button" id="ajout-fonction" hidden>+ Prime de fonction</button>
+          <button class="btn sec" data-ajout="autre" type="button">+ Autre ligne</button>
+          <button class="btn fin" id="vider" type="button">Vider le tableau</button>
+        </div>
+      </div>
+
+      <div class="carte">
+        <h2><span class="pastille"></span>Totaux du bulletin</h2>
+        <p class="aide">Facultatif : pour vérifier le brut et le net.</p>
+        <div class="champs">
+          <label class="champ"><span>Salaire brut</span><div class="suffixe"><input id="t-brut" inputmode="decimal"><i>€</i></div></label>
+          <label class="champ"><span>Net à payer avant impôt</span><div class="suffixe"><input id="t-netAvantImpot" inputmode="decimal"><i>€</i></div></label>
+          <label class="champ"><span>Net payé</span><div class="suffixe"><input id="t-netPaye" inputmode="decimal"><i>€</i></div></label>
+        </div>
+      </div>
+    </div>
+    <div class="actions"><button class="btn fin" data-aller="2">← Mon activité</button><div class="d"><button class="btn prim" data-aller="4">Voir le résultat <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div></div>
+  </section>
+
+  <!-- ÉTAPE 4 -->
+  <section class="etape" id="etape-4">
+    <div class="synthese" id="synthese"></div>
+    <div id="resultats"></div>
+    <div class="carte" style="margin-top:18px" id="bloc-reclam">
+      <h2><span class="pastille"></span>Ma réclamation</h2>
+      <p class="aide">À envoyer depuis <b>EasyRH › Je contacte mon service gestion</b>, avec le bulletin et le relevé d'activité. Vous avez <b>3 ans</b> pour réclamer un salaire (art. L3245-1 du Code du travail).</p>
+      <textarea id="reclam" spellcheck="true"></textarea>
+      <div class="actions ecran" style="margin-top:12px"><span></span><div class="d"><button class="btn sec" id="copier" type="button">Copier le message</button></div></div>
+    </div>
+    <div class="actions"><button class="btn fin" data-aller="3">← Mon bulletin</button><div class="d"><button class="btn sec" id="nouveau" type="button">Contrôler un autre mois</button><button class="btn prim" id="imprimer" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="7"/></svg>Imprimer / PDF</button></div></div>
+  </section>
+</main>
+
+<footer>
+  <div class="bloc">
+    <div><b>Règles appliquées.</b> Accord collectif PNC Air France 2023-2028, chapitre B (rémunération du PNC non-cadre) ; accord PNC « conditions de travail et produit » du 14 août 2026 : 1 HC = 1,115 PV en moyen-courrier et 1,10 PV en long-courrier pour l'activité à partir du 1er octobre 2026 (1,08 et 1,07 avant), primes CC/CCP révisées.</div>
+    <div><b>Outil d'aide UNAC, sans valeur contractuelle.</b> Il signale des écarts à faire vérifier par la gestion PNC ; seul le bulletin fait foi. Les montants d'heures sup et de congés sont des estimations. Une question ? Passez à la permanence UNAC.</div>
+  </div>
+</footer>
+
+<script src="vendor/pdf.min.js" defer></script>
+<script src="js/calc.js"></script>
+<script src="js/import-pdf.js"></script>
+<script src="js/app.js"></script>
+<script>if("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));</script>
+</body>
+</html>
