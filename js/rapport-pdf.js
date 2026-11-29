@@ -35,6 +35,7 @@
     const auj = new Date().toLocaleDateString("fr-FR");
     const nomComplet = [id.prenom, id.nom].filter(Boolean).join(" ").trim();
     const logo = await image("img/logo-unac-blanc.png").catch(() => null);
+    const logotype = await image("img/verifpaie-pdf.png").catch(() => null);
 
     const doc = new jsPDF({ unit: "mm", format: "a4" });
     doc.setProperties({ title: propre(`${titreDoc} - ${mPaie}`), subject: "Contrôle du bulletin de paie PNC", creator: "Vérif'Paie PNC (UNAC)" });
@@ -48,7 +49,8 @@
     doc.setFillColor(...PRUNE); doc.rect(0, 0, L, 34, "F");
     doc.setFillColor(...ROSE); doc.rect(0, 34, L, 1.2, "F");
     if (logo) doc.addImage(logo, "PNG", M, 7, 18.2, 20);
-    couleur([255, 255, 255]); police(19, true); T("Vérif'Paie PNC", 40, 17);
+    if (logotype) doc.addImage(logotype, "PNG", 40, 11.2, 6.2 * 1565 / 140, 6.2);   // « VÉRIF’ » Novotype Medium, « PAIE PNC » Novotype Regular, en contours
+    else { couleur([255, 255, 255]); police(19, true); T("Vérif'Paie PNC", 40, 17); }
     police(9.5); doc.setTextColor(255, 214, 228); T("Contrôle du bulletin de paie · accord collectif PNC Air France", 40, 24);
     police(9); doc.setTextColor(255, 255, 255); T(`Contrôle du ${auj}`, L - M, 17, { align: "right" });
     T(`Bulletin de ${mPaie}`, L - M, 23, { align: "right" });
