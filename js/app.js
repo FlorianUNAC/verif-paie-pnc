@@ -22,7 +22,7 @@
 
   const auj = new Date();
   const etat = {
-    profil: { moisPaie: String(auj.getMonth() + 1).padStart(2, "0"), anneePaie: String(auj.getFullYear()), regime: "MC", fonction: "HST", classe: "C2", tempsAlterne: "", tf: "", pvei: "", primeFonction: "", moyennePV12: "", primeManuelle: false },
+    profil: { moisPaie: String(auj.getMonth() + 1).padStart(2, "0"), anneePaie: String(auj.getFullYear()), regime: "MC", fonction: "HST", classe: "C2", tempsAlterne: "", tf: "", pvei: "", primeFonction: "", moyennePV12: "", primeManuelle: false, identite: {} },
     activite: { mode: "rapide", maladieLongue: false, rotations: [] },
     bulletin: { lignes: [], totaux: {}, infos: {}, observations: [], meta: {} },
     memo: true
@@ -338,6 +338,12 @@
 
   function appliquerEP4(e) {
     etat.activite.ep4 = e; etat.activite.mode = "ep4";
+    const id = etat.profil.identite = etat.profil.identite || {}, h = e.entete || {};
+    const cap = x => String(x || "").toLowerCase().replace(/(^|[\s-])\S/g, c => c.toUpperCase());
+    if (!id.nom && h.nom) id.nom = String(h.nom).toUpperCase();
+    if (!id.prenom && h.prenom) id.prenom = cap(h.prenom);
+    if (!id.matricule && h.matricule) id.matricule = h.matricule;
+    if (!id.base && h.base) id.base = h.base;
     if (e.regime) etat.profil.regime = e.regime;
     const ymB = etat.bulletin.meta && etat.bulletin.meta.ymPaie;
     if (e.entete && e.entete.ym && !ymB) { const y = VP.ymAjoute(e.entete.ym, 1); etat.profil.anneePaie = y.slice(0, 4); etat.profil.moisPaie = y.slice(5); }
@@ -454,27 +460,41 @@
 
     $("#reclam").value = messageReclamation(v);
     $("#imp-sous").textContent = `Bulletin de ${nomMois(ymPaie())} · activité de ${nomMois(ymActivite())} · ${A.regime} · ${etat.profil.fonction === "HST" ? "HST/STW" : etat.profil.fonction} · contrôle du ${new Date().toLocaleDateString("fr-FR")}`;
-    $("#bloc-reclam").hidden = !v.resultats.some(r => r.statut === "ecart" || r.statut === "verif");
+    derniere = v;
+    const nbE = v.resultats.filter(r => r.statut === "ecart").length, nbV = v.resultats.filter(r => r.statut === "verif").length;
+    const genre = nbE ? "regul" : (nbV ? "precisions" : "conforme");
+    const bd = $("#bloc-doc"); bd.classList.toggle("conforme", genre === "conforme"); bd.classList.toggle("ecart", genre !== "conforme");
+    $("#doc-picto").src = genre === "conforme" ? "img/pieces.png" : "img/reclamation.png";
+    $("#doc-titre").textContent = genre === "conforme" ? "Rapport de conformité" : genre === "regul" ? "Demande de régularisation" : "Demande de précisions";
+    $("#doc-aide").innerHTML = genre === "conforme"
+      ? "Votre bulletin est conforme. Téléchargez le rapport de contrôle pour vos archives : il liste chaque contrôle et, avec l'EP4, le recalcul vol par vol."
+      : genre === "regul"
+        ? `Téléchargez la demande de régularisation : courrier à votre nom avec le tableau des écarts (attendu, payé, montant), les références de l'accord et le détail des contrôles en annexe. <b>Signez-la</b> et joignez-la dans EasyRH avec le bulletin${etat.activite.ep4 ? " et l'EP4" : ""}.`
+        : "Téléchargez la demande de précisions : courrier à votre nom listant les points à faire confirmer par la gestion PNC, avec le détail des contrôles en annexe.";
+    $("#pdf-libelle").textContent = genre === "conforme" ? "Télécharger le rapport de conformité (PDF)" : genre === "regul" ? "Télécharger la demande de régularisation (PDF)" : "Télécharger la demande de précisions (PDF)";
+    $("#bloc-reclam").hidden = genre === "conforme";
+    $("#msg-pdf").textContent = "";
   }
 
   function messageReclamation(v) {
-    const pts = v.resultats.filter(r => r.statut === "ecart" || r.statut === "verif");
-    if (!pts.length) return "";
-    const lignes = pts.map(r => `- ${r.titre}${r.statut === "ecart" && r.impact ? ` (écart ${r.estime ? "estimé " : ""}: ${VP.fmtE(Math.abs(r.impact))}${r.impact < 0 ? " en ma faveur" : ""})` : ""}.\n  ${r.detail}`).join("\n");
-    return `Objet : Contrôle de mon bulletin de paie de ${nomMois(ymPaie())}
+    const ec = v.resultats.filter(r => r.statut === "ecart"), ve = v.resultats.filter(r => r.statut === "verif");
+    if (!ec.length && !ve.length) return "";
+    const id = etat.profil.identite || {}, nom = [id.prenom, id.nom].filter(Boolean).join(" ");
+    const s = v.synthese, objet = ec.length ? "Demande de régularisation" : "Demande de précisions";
+    const resume = ec.length
+      ? `${ec.length} écart${ec.length > 1 ? "s" : ""} pour un total de ${VP.fmtE(s.enDefaveur)} en ma défaveur${ve.length ? `, et ${ve.length} point${ve.length > 1 ? "s" : ""} à confirmer` : ""}`
+      : `${ve.length} point${ve.length > 1 ? "s" : ""} pour lesquels je vous demande confirmation`;
+    return `Objet : ${objet} · bulletin de paie de ${nomMois(ymPaie())}
 
 Bonjour,
 
-Après vérification de mon bulletin de paie de ${nomMois(ymPaie())} (éléments variables de l'activité de ${nomMois(ymActivite())}), je relève les points suivants :
+Après contrôle de mon bulletin de paie de ${nomMois(ymPaie())}${etat.activite.ep4 ? ` au regard de mon EP4 de ${nomMois(ymActivite())}` : ""}, je relève ${resume} :
+${ec.concat(ve).map(r => `- ${r.titre}${r.impact ? ` (${VP.fmtE(Math.abs(r.impact))})` : ""}`).join("\n")}
 
-${lignes}
-
-Je vous remercie de bien vouloir vérifier ces éléments au regard de l'accord collectif PNC 2023-2028 (chapitre B) et de l'accord PNC du 14 août 2026, et de procéder le cas échéant à la régularisation sur ma prochaine paie. Vous trouverez en pièces jointes mon bulletin et mon EP4.
-
-Matricule : ${(etat.activite.ep4 && etat.activite.ep4.entete && etat.activite.ep4.entete.matricule) || ""}
-Régime : ${etat.profil.regime === "MC" ? "moyen-courrier" : "long-courrier"} · Fonction : ${etat.profil.fonction === "HST" ? "HST/STW" : etat.profil.fonction}
+Le détail des écarts, les références de l'accord collectif PNC 2023-2028 et le détail des contrôles figurent dans le document joint, avec mon bulletin${etat.activite.ep4 ? " et mon EP4" : ""}. Je vous remercie de bien vouloir ${ec.length ? "procéder à la régularisation sur ma prochaine paie" : "me confirmer ces points"}.
 
 Cordialement,
+${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
 `;
   }
 
@@ -503,9 +523,27 @@ Cordialement,
     CHAMPS_ACTIVITE.forEach(id => $("#" + id).value = etat.activite[id] ?? "");
     $("#maladieLongue").checked = !!etat.activite.maladieLongue;
     ["brut", "cotisations", "netAvantImpot", "netPaye"].forEach(k => $("#t-" + k).value = fr(etat.bulletin.totaux[k]));
+    ["prenom", "nom", "matricule", "base"].forEach(k => $("#id-" + k).value = (etat.profil.identite || {})[k] || "");
     majProfilUI(); rendreRotations(); rendreEP4(); rendreLignes(); majRecap(); sauver();
   }
 
+  let derniere = null;
+  ["prenom", "nom", "matricule", "base"].forEach(k => {
+    const el = $("#id-" + k);
+    el.addEventListener("input", () => { (etat.profil.identite = etat.profil.identite || {})[k] = el.value; sauver(); if (derniere) $("#reclam").value = messageReclamation(derniere); });
+  });
+  $("#telecharger-pdf").addEventListener("click", async () => {
+    if (!derniere) return;
+    const b = $("#telecharger-pdf"), msg = $("#msg-pdf");
+    b.disabled = true; msg.textContent = "Préparation du document…";
+    try {
+      const m = etat.bulletin.meta || {}, avecEP4 = etat.activite.mode === "ep4" && !!etat.activite.ep4;
+      const r = await window.RapportPDF.generer({ verification: derniere, ymPaie: ymPaie(), ymActivite: ymActivite(), identite: etat.profil.identite || {},
+        emploi: m.emploi || (etat.profil.fonction === "HST" ? "Hôtesse / steward" : etat.profil.fonction), echelon: m.echelon, payeLe: m.payeLe, avecEP4, ep4: etat.activite.ep4 });
+      msg.innerHTML = `<span style="color:var(--ok)">${esc(r.nom)} téléchargé.</span>`;
+    } catch (e) { msg.innerHTML = `<span style="color:var(--ecart)">Création du PDF impossible (${esc(e.message || e)}).</span>`; }
+    b.disabled = false;
+  });
   $("#exemple").addEventListener("click", exemple);
   $("#imprimer").addEventListener("click", () => window.print());
   $("#copier").addEventListener("click", async () => {

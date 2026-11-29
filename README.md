@@ -18,6 +18,16 @@ Formats reconnus (validés sur douze mois de documents réels, décembre 2025 à
 
 Les documents ne quittent jamais l'appareil et ne sont pas conservés dans le dépôt.
 
+## Document pour la gestion paie
+
+À l'étape « Résultat », l'outil génère un PDF à la charte UNAC (jsPDF, dans le navigateur) :
+
+- **Rapport de conformité** si tout est conforme : synthèse, tableau de tous les contrôles avec leurs références, recalcul de l'EP4 vol par vol.
+- **Demande de régularisation** s'il y a un écart : courrier au nom du PNC adressé au service gestion PNC (EasyRH), tableau des écarts (attendu, payé, montant, référence de l'accord), points à confirmer, rappel de la prescription de 3 ans (art. L3245-1 du Code du travail), zone de signature ; annexes : détail des contrôles et recalcul de l'EP4.
+- **Demande de précisions** s'il n'y a que des points à vérifier.
+
+Un message d'accompagnement court est proposé pour l'envoi dans EasyRH.
+
 ## Contrôles
 
 | Contrôle | Règle |
@@ -40,7 +50,8 @@ Sources : Accord collectif PNC 2023-2028, chapitre B ; Accord PNC « conditions 
 - `js/import-af.js` : lecture des EP4/EP5 et des bulletins Air France.
 - `js/import-pdf.js` : classement des lignes par mot-clé et lecture générique des autres bulletins.
 - `js/app.js` : interface, mémorisation locale, rapport et réclamation.
-- `vendor/` : pdf.js 3.11 (Mozilla, licence Apache 2.0).
+- `js/rapport-pdf.js` : génération du PDF (rapport de conformité ou demande de régularisation).
+- `vendor/` : pdf.js 3.11 (Mozilla, licence Apache 2.0), jsPDF 2.5 et jsPDF-AutoTable 3.8 (licence MIT).
 - `polices/` : sous-ensembles des polices de la charte ; `x-complement-*` : Inter (SIL OFL 1.1).
 
 ## À faire

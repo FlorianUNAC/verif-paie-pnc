@@ -185,6 +185,13 @@ body:not(.mode-ep4) .seul-ep4{display:none!important}
 .res.verif{border-color:var(--verif)} .res.verif .ic{background:var(--verif)}
 .res.info{border-color:var(--framboise)} .res.info .ic{background:var(--framboise)}
 .res .est{font-size:11px;font-weight:700;color:var(--muet);display:block;text-align:right}
+/* Document PDF */
+.doc-tete{display:flex;gap:16px;align-items:center;margin-bottom:6px}
+.doc-tete img{width:76px;flex:none}
+.doc-tete .aide{margin-bottom:6px}
+.sous-titre{margin:22px 0 4px;font-size:15px;color:var(--prune)}
+#bloc-doc.conforme{border:2px solid var(--ok-fond)}
+#bloc-doc.ecart{border:2px solid var(--ecart-fond)}
 textarea{min-height:230px;resize:vertical;line-height:1.5;font-size:14px}
 .vide{text-align:center;padding:30px;color:var(--muet)}
 

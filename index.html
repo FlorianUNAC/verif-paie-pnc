@@ -229,20 +229,39 @@
   <section class="etape" id="etape-4">
     <div class="synthese" id="synthese"></div>
     <div id="resultats"></div>
-    <div class="carte" style="margin-top:18px" id="bloc-reclam">
-      <h2><span class="pastille"></span>Ma réclamation</h2>
-      <p class="aide">À envoyer depuis <b>EasyRH › Je contacte mon service gestion</b>, avec le bulletin et le relevé d'activité. Vous avez <b>3 ans</b> pour réclamer un salaire (art. L3245-1 du Code du travail).</p>
-      <textarea id="reclam" spellcheck="true"></textarea>
-      <div class="actions ecran" style="margin-top:12px"><span></span><div class="d"><button class="btn sec" id="copier" type="button">Copier le message</button></div></div>
+    <div class="carte" style="margin-top:18px" id="bloc-doc">
+      <div class="doc-tete">
+        <img src="img/reclamation.png" alt="" id="doc-picto">
+        <div>
+          <h2><span class="pastille"></span><span id="doc-titre">Document pour la gestion paie</span></h2>
+          <p class="aide" id="doc-aide"></p>
+        </div>
+      </div>
+      <div class="champs">
+        <label class="champ"><span>Prénom</span><input id="id-prenom" autocomplete="given-name"></label>
+        <label class="champ"><span>Nom</span><input id="id-nom" autocomplete="family-name"></label>
+        <label class="champ"><span>Matricule</span><input id="id-matricule" inputmode="numeric"></label>
+        <label class="champ"><span>Base</span><input id="id-base" placeholder="CDG, ORY…"></label>
+      </div>
+      <div class="actions ecran" style="margin-top:14px;justify-content:flex-start">
+        <button class="btn prim" id="telecharger-pdf" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg><span id="pdf-libelle">Télécharger le PDF</span></button>
+        <span class="msg-import" id="msg-pdf" style="margin:0"></span>
+      </div>
+      <div id="bloc-reclam">
+        <h3 class="sous-titre">Message d'accompagnement</h3>
+        <p class="aide">À envoyer depuis <b>EasyRH › Je contacte mon service gestion</b>, avec le PDF, le bulletin et l'EP4. Vous avez <b>3 ans</b> pour réclamer un salaire (art. L3245-1 du Code du travail).</p>
+        <textarea id="reclam" spellcheck="true"></textarea>
+        <div class="actions ecran" style="margin-top:12px"><span></span><div class="d"><button class="btn sec" id="copier" type="button">Copier le message</button></div></div>
+      </div>
     </div>
-    <div class="actions"><button class="btn fin" data-aller="3">← Mon bulletin</button><div class="d"><button class="btn sec" id="nouveau" type="button">Contrôler un autre mois</button><button class="btn prim" id="imprimer" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="7"/></svg>Imprimer / PDF</button></div></div>
+    <div class="actions"><button class="btn fin" data-aller="3">← Mon bulletin</button><div class="d"><button class="btn sec" id="nouveau" type="button">Contrôler un autre mois</button><button class="btn sec" id="imprimer" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="7"/></svg>Imprimer l'écran</button></div></div>
   </section>
 </main>
 
 <footer>
   <div class="bloc">
     <div><b>Règles appliquées.</b> Accord collectif PNC Air France 2023-2028, chapitre B (rémunération du PNC non-cadre) ; accord PNC « conditions de travail et produit » du 14 août 2026 : 1 HC = 1,115 PV en moyen-courrier et 1,10 PV en long-courrier pour l'activité à partir du 1er octobre 2026 (1,08 et 1,07 avant), primes CC/CCP révisées.</div>
-    <div><b>Outil d'aide UNAC, sans valeur contractuelle.</b> Il signale des écarts à faire vérifier par la gestion PNC ; seul le bulletin fait foi. Les montants d'heures sup et de congés sont des estimations. Une question ? Passez à la permanence UNAC.</div>
+    <div><b>Outil d'aide UNAC, sans valeur contractuelle.</b> Il signale des écarts à faire vérifier par la gestion PNC ; seul le bulletin fait foi. Les montants de congés sont des estimations. Une question ? Passez à la permanence UNAC.</div>
   </div>
 </footer>
 
@@ -250,6 +269,7 @@
 <script src="js/calc.js"></script>
 <script src="js/import-pdf.js"></script>
 <script src="js/import-af.js"></script>
+<script src="js/rapport-pdf.js"></script>
 <script src="js/app.js"></script>
 <script>if("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));</script>
 </body>
