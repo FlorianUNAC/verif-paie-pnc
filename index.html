@@ -46,12 +46,12 @@
     <div class="carte import-auto">
       <div class="ia-texte">
         <h2><span class="pastille"></span><span>Import automatique</span></h2>
-        <p class="aide">Déposez votre <b>EP4</b> du mois d'activité et votre <b>bulletin de paie</b> du mois suivant (PDF Air France). L'outil remplit tout et lance le contrôle.</p>
+        <p class="aide">Déposez votre <b>EP4</b> du mois d'activité et votre <b>bulletin de paie</b> du mois suivant (PDF Air France), et vos <b>relevés d'IJ ameli</b> en cas d'arrêt maladie. L'outil remplit tout et lance le contrôle.</p>
         <div class="docs" id="docs-etat"></div>
       </div>
       <label class="depot" id="depot-auto">
         <img src="img/factures.png" alt="">
-        <span><b>Déposer l'EP4 et le bulletin</b><small>un ou deux PDF · lus sur votre appareil</small></span>
+        <span><b>Déposer l'EP4 et le bulletin</b><small>et les relevés d'IJ · PDF lus sur votre appareil</small></span>
         <input type="file" id="fichiers-auto" accept="application/pdf,.pdf" multiple hidden>
       </label>
       <div class="msg-import" id="msg-auto"></div>
@@ -163,6 +163,24 @@
             <label class="champ hors-ep4"><span>Sans solde / non-activité</span><input id="sansSolde" inputmode="decimal" placeholder="0"></label>
             <label class="champ"><span>Jours non payés sur le fixe</span><input id="joursNonPayesFixe" inputmode="decimal" placeholder="0"><small>Sur le mois de paie (sans solde, temps alterné).</small></label>
           </div>
+        </div>
+
+        <div class="carte" id="bloc-arrets">
+          <h2><span class="pastille"></span><span>Arrêt maladie et indemnités journalières</span></h2>
+          <p class="aide">Indiquez vos arrêts de l'année civile et déposez vos relevés d'indemnités journalières ameli. L'outil calcule la carence, les IJ dues et le cumul des 180 jours de maintien de salaire, puis contrôle la retenue d'IJ sur le bulletin.</p>
+          <div class="defile"><table class="tab tab-arrets"><thead><tr><th>Du</th><th>Au</th><th>Nature</th><th class="c">Jours</th><th></th></tr></thead><tbody id="liste-arrets"></tbody></table></div>
+          <div class="ajout" style="margin:6px 0 14px"><button class="btn sec" id="ajout-arret" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Ajouter un arrêt</button></div>
+          <div class="champs">
+            <label class="champ"><span>Salaire brut des 3 mois avant l'arrêt</span><input id="brut3" inputmode="decimal" placeholder="facultatif"><small>Total des trois bruts. Laissé vide : IJ au plafond de 1,4 Smic (cas général PNC).</small></label>
+          </div>
+          <label class="depot" id="depot-ij" style="margin-top:14px">
+            <img src="img/pieces.png" alt="">
+            <span><b>Déposer mes relevés d'IJ</b><small>PDF ameli « détail des versements » ou « attestation de paiement des IJ » · lus sur votre appareil</small></span>
+            <input type="file" id="fichiers-ij" accept="application/pdf,.pdf" multiple hidden>
+          </label>
+          <div class="msg-import" id="msg-ij"></div>
+          <div id="tab-ij"></div>
+          <div id="calcul-arret"></div>
         </div>
 
         <div class="carte" id="bloc-ccdecl">

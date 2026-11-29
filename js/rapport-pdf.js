@@ -116,7 +116,7 @@
       }
       y = place(y, 46);
       y = paragraphe(`Je vous remercie de bien vouloir ${ecarts.length ? "procéder à la régularisation de ces éléments sur ma prochaine paie ou, à défaut, " : ""}m'indiquer le détail de votre calcul. Pour mémoire, l'action en paiement du salaire se prescrit par trois ans (article L3245-1 du Code du travail).`, y);
-      y = paragraphe(`Pièces jointes : bulletin de paie de ${mPaie}${o.avecEP4 ? ` ; EP4 de ${mAct}` : ""} ; détail des contrôles en annexe.`, y);
+      y = paragraphe(`Pièces jointes : bulletin de paie de ${mPaie}${o.avecEP4 ? ` ; EP4 de ${mAct}` : ""}${o.avecIJ ? " ; relevé(s) d'indemnités journalières de l'Assurance Maladie" : ""} ; détail des contrôles en annexe.`, y);
       y = paragraphe("Je vous prie d'agréer, Madame, Monsieur, l'expression de mes salutations distinguées.", y + 1);
       y += 2; couleur(TEXTE); police(10); T(`Fait le ${auj}`, M, y);
       const xs = L - M - 70; police(10, true); T(nomComplet || "Nom Prénom", xs, y); police(8.5); couleur(MUET); T("Signature", xs, y + 5);
@@ -128,7 +128,7 @@
     }
 
     // Détail des contrôles
-    const ordre = ["Primes de vol", "Heures supplémentaires", "Concordance EP4 ↔ bulletin", "Immobilisations sol et délégation", "Contrôle de l'EP4", "Éléments fixes", "Absences", "Calcul des lignes", "Totaux", "À savoir"];
+    const ordre = ["Primes de vol", "Heures supplémentaires", "Concordance EP4 ↔ bulletin", "Immobilisations sol et délégation", "Contrôle de l'EP4", "Éléments fixes", "Absences", "Arrêt maladie", "Calcul des lignes", "Totaux", "À savoir"];
     const lignesCtrl = [];
     ordre.forEach(g => {
       const rs = v.resultats.filter(r => r.groupe === g); if (!rs.length) return;

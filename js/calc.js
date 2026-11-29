@@ -25,7 +25,12 @@
       hcJour: 4, hcDemiJour: 2, seuilGarantie: 3,          // 4 HC rémunérées par jour de déprogrammation ; garantie à partir de 3 jours
       primeJour: [["2023-03", 43.07], ["2026-03", 44.59], ["2026-04", 45.04]]  // prime uniforme par jour (moitié par demi-journée), revalorisée avec les AG
     },
-    tauxKm: 0.3837,                                      // barème kilométrique domicile - base appliqué par Air France
+    tauxKm: 0.3837,
+    ij: {                                                // indemnités journalières maladie (CSS art. R323-1, R323-4, R323-5)
+      taux: 0.5, diviseur: 91.25, carence: 3, csg: 0.062, crds: 0.005, csgCrds: 0.067,
+      plafonds: [["2025-04-01", 41.47], ["2026-02-01", 41.95], ["2026-07-01", 42.97]],   // 1,4 Smic, selon la date de début de l'arrêt
+      maintienJours: 180, effectifsJours: 90           // Air France : maintien du salaire 180 jours par année civile
+    },                                      // barème kilométrique domicile - base appliqué par Air France
     primesFonction: {                                    // montants mensuels bruts au 1er octobre 2026
       CC: { MC: { HC: 262.26, C1: 242.26, C2: 222.26 }, LC: { HC: 161.14, C1: 141.14, C2: 121.14 } },
       CCP: { HC: 597.32, C1: 491.13, C2: 345.11 }
@@ -205,13 +210,63 @@
   }
 
   /* ---------- Ce qui est dû pour un mois d'activité ---------- */
+  /* Arrêts de travail : jours du mois, carence, cumul de l'année civile, IJ du relevé */
+  const numJ = s => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)) / 864e5;
+  function ijNetJour(j) { return arr(j - arr(j * REGLES.ij.csg, 2) - arr(j * REGLES.ij.crds, 2), 2); }   // CSG et CRDS arrondies par jour, comme la CPAM
+  function plafondIJ(du) { let v = null; for (const [d, x] of REGLES.ij.plafonds) if (du >= d) v = x; return v; }
+  function analyseArrets(p) {
+    const ym = p.ymActivite;
+    if (!ym) return null;
+    const sansCertif = (p.observations || []).filter(o => o && o.du && o.au && /S\/?\s?CERTIF|SANS CERTIF/i.test(o.libelle || ""));
+    const arrets = (p.arrets || []).filter(a => a && a.du && a.au && a.au >= a.du && !(a.source === "bulletin" && sansCertif.some(o => a.du >= o.du && a.au <= o.au))).map(a => ({ ...a, type: a.type === "at" ? "at" : "maladie" })).sort((x, y) => x.du < y.du ? -1 : x.du > y.du ? 1 : 0);
+    const ij = (p.ij || []).filter(x => x && x.du && x.au && x.journalier > 0);
+    if (!arrets.length && !ij.length) return null;
+    const debM = numJ(ym + "-01"), finM = numJ(ymAjoute(ym, 1) + "-01") - 1, debAn = numJ(ym.slice(0, 4) + "-01-01");
+    let prec = null;
+    for (const a of arrets) {
+      a.d0 = numJ(a.du); a.d1 = numJ(a.au);
+      a.prolongation = !!(prec && a.d0 <= prec.d1 + 1 && prec.type === a.type);
+      a.debutInitial = a.prolongation ? prec.debutInitial : a.du;
+      a.carence = [];
+      if (a.type === "maladie" && !a.prolongation) for (let d = a.d0; d < a.d0 + REGLES.ij.carence && d <= a.d1; d++) a.carence.push(d);
+      prec = a;
+    }
+    const jours = new Set(), carence = new Set(), parType = { maladie: 0, at: 0 }, cumul = new Set();
+    for (const a of arrets) {
+      for (let d = Math.max(a.d0, debM); d <= Math.min(a.d1, finM); d++) { if (!jours.has(d)) parType[a.type]++; jours.add(d); if (a.carence.includes(d)) carence.add(d); }
+      for (let d = Math.max(a.d0, debAn); d <= Math.min(a.d1, finM); d++) cumul.add(d);
+    }
+    const aM = arrets.filter(a => a.d1 >= debM && a.d0 <= finM);
+    const ref = aM.find(a => a.type === "maladie") || null;
+    const plafond = ref ? plafondIJ(ref.debutInitial) : null, brut3 = n(p.brut3);
+    const ijJour = plafond ? (brut3 > 0 ? Math.min(arr(brut3 * REGLES.ij.taux / REGLES.ij.diviseur, 2), plafond) : plafond) : null;
+    const jIJ = new Set(), parJour = {}, lignes = [];
+    let brut = 0, net = 0;
+    for (const x of ij) {
+      const a0 = numJ(x.du), a1 = numJ(x.au), k = Math.max(0, Math.min(a1, finM) - Math.max(a0, debM) + 1);
+      if (!k) continue;
+      for (let d = Math.max(a0, debM); d <= Math.min(a1, finM); d++) { jIJ.add(d); parJour[d] = arr((parJour[d] || 0) + x.journalier, 2); }
+      const nbJ = x.jours || (a1 - a0 + 1);
+      brut += x.journalier * k; net += (x.net ?? x.brut) * k / nbJ;
+      lignes.push(`${fmtD(x.du)}–${fmtD(x.au)} : ${x.jours} j × ${fmtE(x.journalier)} = ${fmtE(x.brut)}${k < nbJ ? ` (dont ${k} j en ${ymLong(ym)})` : ""}${x.ref ? ` (réf. ${x.ref})` : ""}`);
+    }
+    const vals = Object.values(parJour), journalier = vals.length ? vals.sort((a, b) => vals.filter(v => v === b).length - vals.filter(v => v === a).length)[0] : 0;
+    return {
+      arrets, aM, joursArret: jours.size, joursCarence: carence.size, joursIndemnisables: jours.size - carence.size, parType,
+      cumul: cumul.size, longueurMax: Math.max(0, ...aM.map(a => a.d1 - a.d0 + 1)), plafond, ijJour, ijEstime: !(brut3 > 0), brut3,
+      releve: { jours: jIJ.size, brut: arr(brut, 2), net: arr(net, 2), journalier, lignes }
+    };
+  }
+
   function calculAttendu(p) {
     const regime = p.regime === "LC" ? "LC" : "MC";
     const coef = coefPVHC(regime, p.ymActivite);
     const coefAncien = ancienCoef(regime);
     const tf = n(p.tf), pvei = n(p.pvei);
     const a = p.absences || {};
-    const jMaladie0 = n(a.maladie), jConges = n(a.conges), jAT = n(a.at), jInapt = n(a.inaptitude), jSansSolde = n(a.sansSolde);
+    const AR = analyseArrets(p);
+    const jMaladie0 = n(a.maladie), jConges = n(a.conges), jAT = n(a.at) || (AR ? AR.parType.at : 0), jInapt = n(a.inaptitude), jSansSolde = n(a.sansSolde);
+    const maladieLongue = !!a.maladieLongue || !!(AR && AR.longueurMax > 10);
     const taux = p.tempsAlterne && REGLES.seuilHSTempsAlterne[p.tempsAlterne] ? p.tempsAlterne : null;
     let jMaladie = jMaladie0;
     const seuilBase = taux ? REGLES.seuilHSTempsAlterne[taux] : REGLES.seuilHS;
@@ -220,6 +275,7 @@
     const joursObs = re => obs.filter(o => re.test(String(o.libelle || "").toUpperCase())).reduce((s, o) => s + joursDansMois(o.du, o.au, p.ymActivite), 0);
     const jSansCertif = joursObs(/MAL\.?\s?S\/?\s?CERTIF|SANS CERTIF/);
     if (!jMaladie && ep4) jMaladie = joursObs(/^MALADIE/);
+    if (!jMaladie && AR) jMaladie = AR.parType.maladie;
 
     let hcVolR, hcVolD, hcSolR, hcSolD, pvNuit, pvNuitAncien, unites10, hNuit, rotations = [], recalcul = null, kEP4 = null;
     let presence, joursAbattement;
@@ -255,7 +311,7 @@
       hcSolD = REGLES.hcJourSol * n(p.joursSol) + REGLES.hcDemiJourSol * n(p.demiJoursSol) + REGLES.hcReserve * n(p.reserves);
       hcSolR = hcSolD + REGLES.elearning * n(p.elearning);
       presence = Math.max(0, 30 - (jMaladie + jConges + jAT + jInapt + jSansSolde));
-      joursAbattement = jConges + jAT + jInapt + (taux ? 0 : jSansSolde) + (a.maladieLongue ? jMaladie : 0);
+      joursAbattement = jConges + jAT + jInapt + (taux ? 0 : jSansSolde) + (maladieLongue ? jMaladie : 0);
     }
     const hcR = hcVolR + hcSolR, hcD = hcVolD + hcSolD;
 
@@ -287,6 +343,7 @@
       regime, coef, coefAncien, nouveauCoef: p.ymActivite >= NOUVEAU_COEF, ep4: !!ep4, coefEP4: kEP4, recalcul,
       rotations, hcVolR, hcVolD, hcSolR, hcSolD, hcR, hcD, hNuit,
       pvHC, pvNuit, pv10, unites10, pvMaladie, pvActivite, pvActiviteAncien,
+      arrets: AR, jMaladie, jAT,
       presence, mg, pvDues, pvDuesAncien, garantieAppliquee,
       seuilBase, seuil, joursAbattement, hs, hsMontantEstime, hsTaux, jSansCertif,
       tf, pvei, tfAttendu, joursNonPayes, primeFonction, primeFonctionRef, primeCCdeclenche,
@@ -326,7 +383,7 @@
       if (l.type === "surnet") continue;
       const nb = val(l, "nombre"), tx = val(l, "taux"), mt = val(l, "montant");
       if (nb === null || tx === null || mt === null || nb === 0 || tx === 0) continue;
-      const formes = l.type === "cotisation" ? [nb * tx / 100] : [nb * tx, nb * tx / 100, nb * tx / 30, nb * tx / 360, nb - tx];
+      const formes = l.type === "cotisation" ? [nb * tx / 100] : [nb * tx, nb * tx / 100, nb * tx / 30, nb * tx / 360, nb - tx].flatMap(f => mt < 0 ? [f, -f] : [f]);
       const att = formes.reduce((b, f) => Math.abs(f - mt) < Math.abs(b - mt) ? f : b, formes[0]);
       lignesCalc.push({ lib: l.libelle, ok: Math.abs(att - mt) <= tolerance(mt), attendu: att, montant: mt, retenue: ["cotisation", "pas"].includes(l.type) });
     }
@@ -591,6 +648,61 @@
       }
     }
 
+    /* Arrêt maladie et indemnités journalières */
+    const AR = A.arrets;
+    if (AR && (AR.joursArret || AR.releve.jours)) {
+      const G = "Arrêt maladie", RI = REGLES.ij, ymA = p.ymActivite;
+      const per = AR.aM.map(a => `du ${fmtD(a.du)} au ${fmtD(a.au)}${a.type === "at" ? " (accident du travail)" : ""}${a.prolongation ? " (prolongation)" : ""}`).join(", ");
+      if (AR.joursArret) {
+        const depasse = AR.cumul > RI.maintienJours, effectifs = AR.cumul > RI.effectifsJours;
+        add({ id: "arret", groupe: G, statut: depasse ? "verif" : "ok",
+          titre: `${AR.joursArret} jour(s) d'arrêt en ${ymLong(ymA)}${AR.joursCarence ? `, dont ${AR.joursCarence} de carence` : ""} · ${AR.cumul} jour(s) depuis le 1er janvier`,
+          detail: `Arrêt ${per}. Jours indemnisables par la Sécurité sociale ce mois : ${AR.joursIndemnisables} (3 jours de carence au début d'un arrêt maladie, sauf prolongation et accident du travail ; Air France les paie). ` +
+            `Air France maintient le salaire pendant l'arrêt, dans la limite de ${RI.maintienJours} jours par année civile${p.tempsAlterne ? " (moins en temps alterné)" : ""}, et déduit les IJ versées par la Sécurité sociale.` +
+            (effectifs ? " Au-delà du 90e jour : sortie des effectifs PNC, suivi par la gestion paie." : "") +
+            (depasse ? " Au-delà du 180e jour : fin du maintien, cessation provisoire de service et complément de la prévoyance (AXA, gestion Vivinter) : contrôlez ses versements." : "") });
+      }
+      // IJ versées par la Sécurité sociale (relevé importé)
+      const R = AR.releve;
+      if (R.jours) {
+        const pbs = [];
+        if (R.jours < AR.joursIndemnisables) pbs.push(`${AR.joursIndemnisables - R.jours} jour(s) indemnisable(s) absent(s) du relevé : paiement à venir ou relevé incomplet.`);
+        if (AR.ijJour && R.journalier + 0.02 < AR.ijJour) pbs.push(AR.ijEstime
+          ? `IJ de ${fmtE(R.journalier)} par jour, sous le maximum de ${fmtE(AR.ijJour)} : normal si votre salaire brut des 3 mois avant l'arrêt était inférieur à 1,4 Smic ; sinon, faites vérifier l'attestation de salaire transmise par Air France à la CPAM.`
+          : `IJ attendue : 50 % × ${fmtE(AR.brut3)} ÷ 91,25 = ${fmtE(AR.ijJour)} par jour (plafond ${fmtE(AR.plafond)}) ; versée : ${fmtE(R.journalier)}.`);
+        add({ id: "ijcpam", groupe: G, statut: pbs.length ? "verif" : "ok", impact: 0,
+          attendu: AR.ijJour ? `${AR.joursIndemnisables} j × ${fmtE(AR.ijJour)}` : `${AR.joursIndemnisables} j`, paye: `${R.jours} j × ${fmtE(R.journalier)}`,
+          titre: `IJ de la Sécurité sociale : ${R.jours} jour(s), ${fmtE(R.brut)} brut, ${fmtE(R.net)} net`,
+          detail: (pbs.length ? pbs.join(" ") + " — " : "") + `Relevé : ${R.lignes.join(" · ")}. IJ = 50 % du salaire brut des 3 mois précédant l'arrêt ÷ 91,25, plafonné à 1,4 Smic` + (AR.plafond ? ` (${fmtE(AR.plafond)} par jour pour cet arrêt)` : "") + " ; CSG 6,2 % et CRDS 0,5 % prélevées par la CPAM." });
+      }
+      // Retenue des IJ sur le bulletin
+      const estIJ = l => l.type === "ij" || (l.type === "surnet" && /(^| )(IJ|IJSS|I J S S|I J)( |$)|JOURNALIERE/.test(" " + sansAccL(l).replace(/[^A-Z0-9]+/g, " ") + " "));
+      const codeL = l => { const m = String(l.code || "").match(/RAP\s*(\d{4})(\d\d)/); return m ? `${m[1]}-${m[2]}` : null; };
+      const lij = L.filter(estIJ), lijM = lij.filter(l => !codeL(l) || codeL(l) === ymA), lijAutres = lij.filter(l => !lijM.includes(l));
+      const manque = Math.max(0, AR.joursIndemnisables - R.jours), jx = R.journalier || AR.ijJour;
+      const attBrut = R.jours || AR.ijJour ? arr(R.brut + manque * (jx || 0), 2) : null;
+      const attNet = attBrut === null ? null : arr(R.net + manque * ijNetJour(jx || 0), 2);
+      const estime = manque > 0 || !R.jours;
+      const autres = lijAutres.length ? ` Autres retenues d'IJ sur ce bulletin (autres mois) : ${lijAutres.map(l => `${l.libelle} ${fmtE(val(l, "montant") || 0)}`).join(" · ")}.` : "";
+      if (!lijM.length) {
+        if (attBrut) add({ id: "ijretenue", groupe: G, statut: "info", attendu: `${fmtE(attBrut)} brut${estime ? " (estimation)" : ""}`, paye: "aucune retenue",
+          titre: "Pas encore de retenue d'IJ sur ce bulletin",
+          detail: `Air France maintient votre salaire et déduit ensuite les IJ versées par la Sécurité sociale : environ ${fmtE(attBrut)} brut pour ${ymLong(ymA)}. La retenue apparaîtra sur un prochain bulletin ; gardez cette somme de côté.` + autres });
+      } else {
+        const deduit = arr(-somme(lijM, "montant"), 2);
+        const tol = 0.05 + 0.01 * Math.max(R.jours, AR.joursIndemnisables);
+        const detLignes = lijM.map(l => `${l.libelle}${val(l, "nombre") ? ` ${fmtN(val(l, "nombre"))} × ${fmtN(val(l, "taux") || 0)}` : ""} = ${fmtE(val(l, "montant") || 0)}`).join(" · ");
+        const base = `Bulletin : ${detLignes}. Relevé de la Sécurité sociale pour ${ymLong(ymA)} : ${R.jours ? `${fmtE(R.brut)} brut, ${fmtE(R.net)} net` : "non importé"}` + (manque && attBrut ? ` ; ${manque} jour(s) estimé(s) à ${fmtE(jx)}` : "") + "." + autres;
+        if (attBrut === null) add({ id: "ijretenue", groupe: G, statut: "verif", paye: fmtE(deduit), titre: `Retenue d'IJ de ${fmtE(deduit)} : importez le relevé ameli pour la contrôler`, detail: base });
+        else if (Math.abs(deduit - attBrut) <= tol || Math.abs(deduit - attNet) <= tol) add({ id: "ijretenue", groupe: G, statut: "ok", attendu: fmtE(Math.abs(deduit - attBrut) <= tol ? attBrut : attNet), paye: fmtE(deduit),
+          titre: `Retenue d'IJ conforme : ${fmtE(deduit)} (${Math.abs(deduit - attBrut) <= tol ? "IJ brutes" : "IJ nettes"})`, detail: base });
+        else if (deduit > attBrut) add({ id: "ijretenue", groupe: G, statut: estime ? "verif" : "ecart", impact: estime ? 0 : eur(deduit - attBrut), estime, attendu: `${fmtE(attBrut)} au plus`, paye: fmtE(deduit),
+          titre: `Retenue d'IJ supérieure de ${fmtE(deduit - attBrut)} aux IJ versées par la Sécurité sociale`, detail: base + " Air France ne peut déduire que les IJ réellement versées pour la période." });
+        else add({ id: "ijretenue", groupe: G, statut: "verif", impact: 0, attendu: fmtE(attBrut), paye: fmtE(deduit),
+          titre: `Retenue d'IJ inférieure de ${fmtE(attBrut - deduit)} au relevé (en votre faveur pour l'instant)`, detail: base + " Une régularisation peut suivre sur un prochain bulletin." });
+      }
+    }
+
     /* 5. Traitement fixe */
     const lfixe = deType("fixe");
     if (A.tf > 0) {
@@ -673,6 +785,8 @@
       tf: "AC PNC 2023-2028, chap. B, art. 2", fonction: "AC PNC, chap. B, art. 5.2.3 et 5.2.5 (accord du 14/08/2026)", ccdecl: "AC PNC 2023-2028, chap. B, art. 5.2",
       sol: "AC PNC 2023-2028, chap. B : activités sol ; EP4 : feuille de décompte", deleg: "Accord droit syndical Exploitation aérienne 2023-2027 : 1 jour de déprogrammation = 4 HC rémunérées",
       frp: "Accord droit syndical Exploitation aérienne 2023-2027 : prime uniforme par jour de déprogrammation", kmsol: "Accord droit syndical Exploitation aérienne 2023-2027 (trajets en véhicule personnel) ; EP4 : frais de déplacement",
+      arret: "Code de la sécurité sociale, art. R323-1 (carence) ; Air France : maintien du salaire 180 jours par année civile", ijcpam: "Code de la sécurité sociale, art. R323-4 et R323-5 (plafond 1,4 Smic)",
+      ijretenue: "Relevé d'indemnités journalières de l'Assurance Maladie ; maintien du salaire Air France",
       garrep: "Accord droit syndical Exploitation aérienne 2023-2027 : garantie mensuelle de rémunération", cfess: "Code du travail, art. L2145-6",
       conges: "AC PNC 2023-2028, chap. B, art. 5.7", maladie: "AC PNC 2023-2028, chap. C, art. 2.1", brut: "Bulletin de paie", net: "Bulletin de paie" };
     res.forEach(r => { if (!r.ref && REFS[r.id]) r.ref = REFS[r.id]; });
@@ -694,13 +808,14 @@
   const nfN = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 });
   const nfC = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 3 });
   function fmtE(x) { return nf2.format(arr(x, 2)).replace(/ /g, " ") + " €"; }
+  function fmtD(d) { const m = String(d || "").match(/^(\d{4})-(\d\d)-(\d\d)/); return m ? `${m[3]}/${m[2]}/${m[1]}` : String(d || ""); }
   function fmtN(x) { return nfN.format(arr(x, 2)).replace(/ /g, " "); }
   function fmtPV(x) { return nf2.format(arr(x, 2)); }
   function fmtC(x) { return nfC.format(x); }
   function fmtH(x) { return nf2.format(arr(x, 2)); }
   function fmtHM(x) { const m = Math.round(n(x) * 60); return Math.floor(m / 60) + "h" + String(m % 60).padStart(2, "0"); }
 
-  const VP = { REGLES, NOUVEAU_COEF, parseNombre, ymAjoute, ymLong, coefPVHC, cmt, majoration10h, calculRotation, calculAttendu, verifier, recalculEP4, coefEP4,
+  const VP = { REGLES, NOUVEAU_COEF, parseNombre, ymAjoute, ymLong, coefPVHC, cmt, majoration10h, calculRotation, calculAttendu, verifier, recalculEP4, coefEP4, analyseArrets, plafondIJ, ijNetJour, fmtD,
     primeFonctionReference, fmtE, fmtPV, fmtC, fmtH, fmtHM };
   if (typeof module !== "undefined" && module.exports) module.exports = VP; else root.VP = VP;
 })(typeof window !== "undefined" ? window : globalThis);

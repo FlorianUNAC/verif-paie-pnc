@@ -6,14 +6,14 @@
   const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
   const TYPES = {
     fixe: "Traitement fixe", fonction: "Prime de fonction CC/CCP", pv: "Primes de vol (PV, nuit, garantie…)",
-    garantie: "Garantie mensuelle (complément)", hs: "Heures supplémentaires", conges: "Congés (SGMM)", maladie: "Maladie / IJSS",
+    garantie: "Garantie mensuelle (complément)", hs: "Heures supplémentaires", conges: "Congés (SGMM)", maladie: "Maladie (maintien)", ij: "Indemnités journalières (retenue IJSS)",
     ir: "Indemnités repas", transport: "Transport / voiture", delegation: "Délégation (prime journée FRP/MRP)",
     prime: "Autre prime (PUA, PFA, 1er mai…)", regul: "Régularisation / rappel / avance", autre: "Autre gain",
     nonsoumis: "Indemnité non soumise (hors brut)", cotisation: "Cotisation salariale", pas: "Impôt à la source",
     surnet: "Retenue ou remboursement sur le net"
   };
   const LIB_DEFAUT = { fixe: "Traitement fixe", pv: "Primes de vol", hs: "Heures supplémentaires", fonction: "Prime de fonction", autre: "" };
-  const CLE_PROFIL = "verifpaie:profil", CLE_MOIS = "verifpaie:mois";
+  const CLE_PROFIL = "verifpaie:profil", CLE_MOIS = "verifpaie:mois", CLE_ARRETS = "verifpaie:arrets";
   const ICONES = { ok: "✓", ecart: "!", verif: "?", info: "i" };
   const X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 
@@ -25,6 +25,7 @@
     profil: { moisPaie: String(auj.getMonth() + 1).padStart(2, "0"), anneePaie: String(auj.getFullYear()), regime: "MC", fonction: "HST", classe: "C2", tempsAlterne: "", tf: "", pvei: "", primeFonction: "", moyennePV12: "", primeManuelle: false, identite: {} },
     activite: { mode: "rapide", maladieLongue: false, rotations: [] },
     bulletin: { lignes: [], totaux: {}, infos: {}, observations: [], meta: {} },
+    arrets: { liste: [], ij: [], brut3: "" },
     memo: true
   };
 
@@ -35,6 +36,8 @@
       if (p) { Object.assign(etat.profil, p.profil || {}); etat.memo = p.memo !== false; }
       const m = JSON.parse(localStorage.getItem(CLE_MOIS) || "null");
       if (m) { Object.assign(etat.activite, m.activite || {}); Object.assign(etat.bulletin, m.bulletin || {}); }
+      const a = JSON.parse(localStorage.getItem(CLE_ARRETS) || "null");
+      if (a) etat.arrets = { liste: a.liste || [], ij: a.ij || [], brut3: a.brut3 || "" };
     } catch (e) { }
   }
   let minuteur = null;
@@ -42,9 +45,10 @@
     clearTimeout(minuteur);
     minuteur = setTimeout(() => {
       try {
-        if (!etat.memo) { localStorage.removeItem(CLE_PROFIL); localStorage.removeItem(CLE_MOIS); return; }
+        if (!etat.memo) { localStorage.removeItem(CLE_PROFIL); localStorage.removeItem(CLE_MOIS); localStorage.removeItem(CLE_ARRETS); return; }
         localStorage.setItem(CLE_PROFIL, JSON.stringify({ profil: etat.profil, memo: true }));
         localStorage.setItem(CLE_MOIS, JSON.stringify({ activite: etat.activite, bulletin: etat.bulletin }));
+        localStorage.setItem(CLE_ARRETS, JSON.stringify(etat.arrets));
       } catch (e) { }
     }, 250);
   }
@@ -66,7 +70,8 @@
       absences: { conges: ac.conges, maladie: ac.maladie, maladieLongue: ac.maladieLongue, at: ac.at, inaptitude: ac.inaptitude, sansSolde: ac.sansSolde },
       joursNonPayesFixe: ac.joursNonPayesFixe, hcvCC: pr.fonction === "HST" ? ac.hcvCC : 0,
       rotations: ac.rotations, ep4: ac.mode === "ep4" ? ac.ep4 : null,
-      observations: etat.bulletin.observations || []
+      observations: etat.bulletin.observations || [],
+      arrets: etat.arrets.liste, ij: etat.arrets.ij, brut3: etat.arrets.brut3
     };
   }
 
@@ -149,7 +154,7 @@
     memo.addEventListener("change", () => { etat.memo = memo.checked; sauver(); });
     $("#effacer").addEventListener("click", () => {
       if (!confirm("Effacer le profil et les saisies enregistrés sur cet appareil ?")) return;
-      try { localStorage.removeItem(CLE_PROFIL); localStorage.removeItem(CLE_MOIS); } catch (e) { }
+      try { localStorage.removeItem(CLE_PROFIL); localStorage.removeItem(CLE_MOIS); localStorage.removeItem(CLE_ARRETS); } catch (e) { }
       location.reload();
     });
   }
@@ -231,6 +236,7 @@
 
   /* ---------- Récapitulatif ---------- */
   function majRecap() {
+    rendreCalculArret();
     const A = VP.calculAttendu(entrees());
     const pv = A.pvei > 0;
     $("#recap").innerHTML = `
@@ -322,6 +328,7 @@
       B.infos = b.infos || {}; B.observations = b.observations || []; B.meta = m;
       B.sources = [{ signature, complementaire: !!m.complementaire }];
     }
+    arretsDesObservations(b.observations || []);
     const pr = etat.profil;
     if (m.ymPaie) { pr.anneePaie = m.ymPaie.slice(0, 4); pr.moisPaie = m.ymPaie.slice(5); }
     const fixe = etat.bulletin.lignes.find(l => l.type === "fixe");
@@ -364,6 +371,11 @@
           if (etatB === "doublon") { bilan.push(`<span style="color:var(--muet)">${esc(f.name)} : bulletin déjà importé.</span>`); continue; }
           const genre = r.meta.complementaire ? "Bulletin complémentaire" : "Bulletin";
           bilan.push(`<span style="color:var(--ok)"><b>${genre}${r.meta.ymPaie ? " de " + VP.ymLong(r.meta.ymPaie) : ""}</b> : ${r.lignes.length} lignes${r.infos.pvei ? `, PV à ${VP.fmtE(r.infos.pvei)}` : ""}${etatB === "fusion" ? ", ajouté au bulletin du même mois" : ""}.</span>` + (r.format !== "af" ? " Format non Air France : vérifiez la nature de chaque ligne." : ""));
+        } else if (r.type === "ij") {
+          if (r.vide || !r.ij.length) { bilan.push(`<span style="color:var(--muet)">${esc(f.name)} : relevé de l'Assurance Maladie sans indemnité journalière${r.meta.periode ? ` du ${VP.fmtD(r.meta.periode.du)} au ${VP.fmtD(r.meta.periode.au)}` : ""}.</span>`); continue; }
+          const nv = ajouterIJ(r), tot = r.ij.reduce((s, x) => s + x.brut, 0);
+          const du = r.ij.map(x => x.du).sort()[0], au = r.ij.map(x => x.au).sort().pop();
+          bilan.push(`<span style="color:var(--ok)"><b>Relevé d'IJ</b> : ${r.ij.length} versement(s) du ${VP.fmtD(du)} au ${VP.fmtD(au)}, ${VP.fmtE(tot)} brut${nv < r.ij.length ? ` (${r.ij.length - nv} déjà importé(s))` : ""}.</span>`);
         } else if (r.type === "scan") bilan.push(`<span style="color:var(--verif)">${esc(f.name)} : PDF image (scan ou photo), illisible. Utilisez le PDF d'origine.</span>`);
       } catch (e) { bilan.push(`<span style="color:var(--ecart)">${esc(f.name)} : lecture impossible (${esc(e.message || e)}).</span>`); }
     }
@@ -376,7 +388,8 @@
     const e = etat.activite.ep4, b = etat.bulletin, el = $("#docs-etat");
     const puce = (on, txt) => `<span class="doc ${on ? "ok" : ""}"><i>${on ? "✓" : "○"}</i>${txt}</span>`;
     if (el) el.innerHTML = puce(!!e, e ? `EP4 ${VP.ymLong(e.entete.ym || "")}` : "EP4") +
-      puce(b.lignes.length > 0, b.meta && b.meta.ymPaie ? `Bulletin ${VP.ymLong(b.meta.ymPaie)}${(b.sources || []).length > 1 ? " + complémentaire" : ""}` : (b.lignes.length ? "Bulletin" : "Bulletin de paie"));
+      puce(b.lignes.length > 0, b.meta && b.meta.ymPaie ? `Bulletin ${VP.ymLong(b.meta.ymPaie)}${(b.sources || []).length > 1 ? " + complémentaire" : ""}` : (b.lignes.length ? "Bulletin" : "Bulletin de paie")) +
+      (etat.arrets.ij.length ? puce(true, `Relevés d'IJ (${etat.arrets.ij.length})`) : "");
   }
 
   /* ---------- Vue EP4 ---------- */
@@ -449,7 +462,7 @@
       <div class="tuile ecart"><b>${s.ecarts}</b><span>écart(s)</span></div>
       <div class="tuile verif"><b>${s.verif}</b><span>à vérifier</span></div>`;
 
-    const ordre = ["Primes de vol", "Heures supplémentaires", "Concordance EP4 ↔ bulletin", "Immobilisations sol et délégation", "Contrôle de l'EP4", "Éléments fixes", "Absences", "Calcul des lignes", "Totaux", "À savoir"];
+    const ordre = ["Primes de vol", "Heures supplémentaires", "Concordance EP4 ↔ bulletin", "Immobilisations sol et délégation", "Contrôle de l'EP4", "Éléments fixes", "Absences", "Arrêt maladie", "Calcul des lignes", "Totaux", "À savoir"];
     const groupes = ordre.map(g => [g, v.resultats.filter(r => r.groupe === g)]).filter(([, l]) => l.length);
     $("#resultats").innerHTML = groupes.length ? groupes.map(([g, l]) => `<div class="groupe-res">${g}</div>` + l.map(r => `
       <div class="res ${r.statut}"><span class="ic">${ICONES[r.statut]}</span>
@@ -515,6 +528,102 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
     $("#msg-auto").innerHTML = $("#msg-import").innerHTML = `<span style="color:var(--framboise)">Exemple fictif chargé : bulletin de novembre 2026 où les PV d'octobre ont été calculées avec l'ancien coefficient.</span>`;
   }
 
+  /* ---------- Arrêts maladie et relevés d'IJ ---------- */
+  const NATURES_ARRET = { maladie: "Maladie", at: "Accident du travail / maladie pro." };
+  const decale = (iso, j) => { const d = new Date(Date.parse(iso) + j * 864e5); return d.toISOString().slice(0, 10); };
+  const nbJours = (du, au) => Math.round((Date.parse(au) - Date.parse(du)) / 864e5) + 1;
+  function arretsDesObservations(obs) {
+    const A = etat.arrets;
+    for (const o of obs) {
+      if (!o || !o.du || !o.au) continue;
+      const lib = String(o.libelle || "").toUpperCase();
+      if (/S\/?\s?CERTIF|SANS CERTIF/.test(lib)) { A.liste = A.liste.filter(a => !(a.source === "bulletin" && a.du >= o.du && a.au <= o.au)); continue; }
+      const type = /ACCIDENT|MALADIE PRO|\bA\.?T\.?\b/.test(lib) ? "at" : /^MALADIE/.test(lib) ? "maladie" : null;
+      if (!type || A.liste.some(a => a.du <= o.du && a.au >= o.au)) continue;
+      const ex = A.liste.find(a => a.source === "bulletin" && a.du === o.du);
+      if (ex) { if (o.au > ex.au) ex.au = o.au; continue; }
+      A.liste.push({ du: o.du, au: o.au, type, source: "bulletin" });
+    }
+    A.liste.sort((x, y) => x.du < y.du ? -1 : 1);
+  }
+  function ajouterIJ(r) {
+    const A = etat.arrets, cle = x => [x.du, x.au, x.journalier, x.brut, x.ref || ""].join("|");
+    const vus = new Set(A.ij.map(cle));
+    let nv = 0;
+    for (const x of r.ij) if (!vus.has(cle(x))) { A.ij.push(x); vus.add(cle(x)); nv++; }
+    A.ij.sort((x, y) => x.du < y.du ? -1 : 1);
+    for (const x of r.ij) {
+      const type = x.risque === "at" ? "at" : "maladie";
+      if (A.liste.some(a => a.du <= x.du && a.au >= x.au)) continue;
+      const proche = A.liste.find(a => a.type === type && a.du <= x.au && decale(a.au, 1) >= x.du);
+      if (proche) { if (x.au > proche.au) proche.au = x.au; continue; }
+      A.liste.push({ du: type === "at" ? x.du : decale(x.du, -3), au: x.au, type, source: "relevé d'IJ, début estimé" });
+    }
+    A.liste.sort((x, y) => x.du < y.du ? -1 : 1);
+    sauver();
+    return nv;
+  }
+  function rendreArrets() {
+    const A = etat.arrets;
+    $("#liste-arrets").innerHTML = A.liste.length ? A.liste.map((a, i) => `<tr data-a="${i}">
+      <td><input type="date" data-k="du" value="${esc(a.du)}"></td>
+      <td><input type="date" data-k="au" value="${esc(a.au)}"></td>
+      <td><select data-k="type">${Object.entries(NATURES_ARRET).map(([k, v]) => `<option value="${k}" ${k === a.type ? "selected" : ""}>${v}</option>`).join("")}</select>${a.source ? `<div class="src">${esc(a.source === "bulletin" ? "lu sur le bulletin" : a.source)}</div>` : ""}</td>
+      <td class="c">${a.du && a.au && a.au >= a.du ? nbJours(a.du, a.au) : "–"}</td>
+      <td><button class="x" data-suppr-arret title="Supprimer l'arrêt">${X}</button></td></tr>`).join("")
+      : `<tr><td colspan="5"><div class="vide-arrets">Aucun arrêt saisi pour l'instant.</div></td></tr>`;
+    $("#tab-ij").innerHTML = A.ij.length ? `<div class="defile tab-ij-releve"><table class="tab-ep4"><thead><tr><th>Période</th><th>Nature</th><th>Payé le</th><th>Jours</th><th>IJ / jour</th><th>Brut</th><th>CSG + CRDS</th><th>Net</th></tr></thead><tbody>` +
+      A.ij.map(x => `<tr><td>${VP.fmtD(x.du)} – ${VP.fmtD(x.au)}</td><td>${esc((x.risque === "at" ? "AT · " : "") + (x.nature || "IJ"))}</td><td>${x.paiement ? VP.fmtD(x.paiement) : "–"}</td><td>${x.jours}</td><td>${VP.fmtE(x.journalier)}</td><td>${VP.fmtE(x.brut)}</td><td>${VP.fmtE((x.csg || 0) + (x.crds || 0))}</td><td>${VP.fmtE(x.net ?? x.brut)}</td></tr>`).join("") +
+      `</tbody></table></div><button class="btn fin" id="vider-ij" type="button">Retirer les relevés importés</button>` : "";
+    rendreCalculArret();
+  }
+  function rendreCalculArret() {
+    const box = $("#calcul-arret");
+    if (!box) return;
+    const AR = VP.analyseArrets(entrees());
+    if (!AR || !AR.joursArret) { box.innerHTML = etat.arrets.liste.length ? `<p class="aide" style="margin:12px 0 0">Aucun jour d'arrêt en ${nomMois(ymActivite())}, mois d'activité contrôlé.</p>` : ""; return; }
+    const R = AR.releve, manque = Math.max(0, AR.joursIndemnisables - R.jours), ijJ = R.jours ? R.journalier : AR.ijJour;
+    const brut = ijJ ? R.brut + manque * ijJ : null, net = ijJ ? R.net + manque * VP.ijNetJour(ijJ) : null;
+    const sourceIJ = R.jours ? (manque ? "relevé et estimation" : "relevé ameli") : (AR.ijEstime ? "plafond 1,4 Smic" : "50 % du brut ÷ 91,25");
+    box.innerHTML = `<div class="calc-arret"><h3>Mon calcul pour ${nomMois(ymActivite())}</h3><dl>
+      <dt>Jours d'arrêt dans le mois</dt><dd>${AR.joursArret}</dd>
+      <dt>dont jours de carence (payés par Air France)</dt><dd>${AR.joursCarence}</dd>
+      <dt>Jours indemnisés par la Sécurité sociale</dt><dd>${AR.joursIndemnisables}</dd>
+      ${ijJ ? `<dt>IJ par jour (${sourceIJ})</dt><dd>${VP.fmtE(ijJ)}</dd><dt>IJ brutes du mois</dt><dd>${VP.fmtE(brut)}</dd><dt>IJ nettes (après CSG 6,2 % et CRDS 0,5 %)</dt><dd>${VP.fmtE(net)}</dd>` : `<dt>IJ par jour</dt><dd>relevé nécessaire</dd>`}
+      <dt>Cumul d'arrêt depuis le 1er janvier</dt><dd>${AR.cumul} / ${VP.REGLES.ij.maintienJours} j</dd></dl>
+      <p class="note">Air France maintient votre salaire pendant l'arrêt (dans la limite de ${VP.REGLES.ij.maintienJours} jours par année civile) et déduit ensuite, en général sur le bulletin suivant, les IJ versées par la Sécurité sociale${brut ? ` : prévoyez une retenue d'environ ${VP.fmtE(brut)}` : ""}.${AR.cumul > VP.REGLES.ij.maintienJours ? " Au-delà de 180 jours, la prévoyance (AXA, gestion Vivinter) prend le relais." : ""}</p></div>`;
+  }
+  function lierArrets() {
+    $("#ajout-arret").addEventListener("click", () => {
+      const ym = ymActivite();
+      etat.arrets.liste.push({ du: ym + "-01", au: ym + "-01", type: "maladie" });
+      rendreArrets(); sauver(); majRecap();
+    });
+    $("#liste-arrets").addEventListener("change", e => {
+      const tr = e.target.closest("tr[data-a]"), k = e.target.dataset.k;
+      if (!tr || !k) return;
+      const a = etat.arrets.liste[Number(tr.dataset.a)];
+      a[k] = e.target.value;
+      if (k !== "type" && a.source && a.source !== "bulletin") delete a.source;
+      if (a.du && a.au && a.au < a.du) a.au = a.du;
+      rendreArrets(); sauver(); majRecap();
+    });
+    $("#liste-arrets").addEventListener("click", e => {
+      const b = e.target.closest("[data-suppr-arret]");
+      if (!b) return;
+      etat.arrets.liste.splice(Number(b.closest("tr").dataset.a), 1);
+      rendreArrets(); sauver(); majRecap();
+    });
+    $("#brut3").addEventListener("input", e => { etat.arrets.brut3 = e.target.value; sauver(); majRecap(); });
+    $("#tab-ij").addEventListener("click", e => {
+      if (e.target.id !== "vider-ij") return;
+      etat.arrets.ij = [];
+      etat.arrets.liste = etat.arrets.liste.filter(a => !/relevé/.test(a.source || ""));
+      rendreArrets(); majDocs(); sauver(); majRecap();
+    });
+    brancherDepot($("#depot-ij"), $("#fichiers-ij"), "#msg-ij");
+  }
+
   /* ---------- Divers ---------- */
   function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 
@@ -524,7 +633,8 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
     $("#maladieLongue").checked = !!etat.activite.maladieLongue;
     ["brut", "cotisations", "netAvantImpot", "netPaye"].forEach(k => $("#t-" + k).value = fr(etat.bulletin.totaux[k]));
     ["prenom", "nom", "matricule", "base"].forEach(k => $("#id-" + k).value = (etat.profil.identite || {})[k] || "");
-    majProfilUI(); rendreRotations(); rendreEP4(); rendreLignes(); majRecap(); sauver();
+    $("#brut3").value = etat.arrets.brut3 || "";
+    majProfilUI(); rendreRotations(); rendreEP4(); rendreLignes(); rendreArrets(); majRecap(); sauver();
   }
 
   let derniere = null;
@@ -539,7 +649,7 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
     try {
       const m = etat.bulletin.meta || {}, avecEP4 = etat.activite.mode === "ep4" && !!etat.activite.ep4;
       const r = await window.RapportPDF.generer({ verification: derniere, ymPaie: ymPaie(), ymActivite: ymActivite(), identite: etat.profil.identite || {},
-        emploi: m.emploi || (etat.profil.fonction === "HST" ? "Hôtesse / steward" : etat.profil.fonction), echelon: m.echelon, payeLe: m.payeLe, avecEP4, ep4: etat.activite.ep4 });
+        emploi: m.emploi || (etat.profil.fonction === "HST" ? "Hôtesse / steward" : etat.profil.fonction), echelon: m.echelon, payeLe: m.payeLe, avecEP4, ep4: etat.activite.ep4, avecIJ: etat.arrets.ij.length > 0 && derniere.resultats.some(r => r.groupe === "Arrêt maladie") });
       msg.innerHTML = `<span style="color:var(--ok)">${esc(r.nom)} téléchargé.</span>`;
     } catch (e) { msg.innerHTML = `<span style="color:var(--ecart)">Création du PDF impossible (${esc(e.message || e)}).</span>`; }
     b.disabled = false;
@@ -558,5 +668,5 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
     initialiserValeurs(); aller(1);
   });
 
-  remplirSelects(); charger(); lierChamps(); lierRotations(); lierBulletin(); initialiserValeurs();
+  remplirSelects(); charger(); lierChamps(); lierRotations(); lierBulletin(); lierArrets(); initialiserValeurs();
 })();

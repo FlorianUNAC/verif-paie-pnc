@@ -288,10 +288,63 @@
     return res;
   }
 
+
+  /* Relevé ou attestation de paiement des indemnités journalières (Assurance Maladie / ameli) */
+  function lireReleveIJ(pages) {
+    const res = { type: "ij", ij: [], meta: {}, vide: false };
+    const iso = d => { const m = String(d).match(/(\d\d)\/(\d\d)\/(\d{4})/); return m ? `${m[3]}-${m[2]}-${m[1]}` : null; };
+    const num = x => { const t = String(x).replace(/[\s  €]/g, ""); return /^-?\d+(,\d+)?$/.test(t) ? Number(t.replace(",", ".")) : null; };
+    const dernierNombre = l => { for (let i = l.c.length - 1; i >= 0; i--) { const x = num(l.c[i].s); if (x !== null) return x; } const m = l.texte.match(/(-?\d[\d\s]*,\d\d)\s*€?\s*\)?\s*$/); return m ? num(m[1]) : null; };
+    let risque = "maladie", ref = "", paiement = null, der = null;
+    const RISQUES = /^(maladie professionnelle|maladie|accident du travail|accident de trajet|maternit[ée]|paternit[ée]|temps partiel th[ée]rapeutique)\b/i;
+    for (const items of pages) {
+      for (const l of enLignes(cellules(items))) {
+        const t = l.texte.trim();
+        let m;
+        if ((m = t.match(/paiement du (\d\d\/\d\d\/\d{4})/i))) paiement = iso(m[1]);
+        if (/aucune indemnit[ée] journali[èe]re n'est vers[ée]e/i.test(t)) res.vide = true;
+        if ((m = t.match(/p[ée]riode du (\d\d\/\d\d\/\d{4}) au (\d\d\/\d\d\/\d{4})/i)) && !res.meta.periode) res.meta.periode = { du: iso(m[1]), au: iso(m[2]) };
+        if (/CPAM|CAISSE PRIMAIRE|ASSURANCE MALADIE DE/i.test(t) && !res.meta.caisse) { const c = l.c.find(x => /CPAM|CAISSE|ASSURANCE MALADIE/i.test(x.s)); if (c) res.meta.caisse = c.s; }
+        if (t.length < 45 && (m = t.match(RISQUES))) { risque = /accident|professionnelle/i.test(m[1]) ? "at" : /maternit|paternit/i.test(m[1]) ? "maternite" : /th[ée]rapeutique/i.test(m[1]) ? "mtt" : "maladie"; continue; }
+        if ((m = t.match(/^r[ée]f\.?\s+(.+)$/i))) { ref = m[1].replace(/\s+/g, " "); continue; }
+        if ((m = t.match(/^le (\d\d\/\d\d\/\d{4})\s*:\s*(-?[\d\s]+,\d\d)\s*euro/i))) { const dp = iso(m[1]); res.ij.forEach(x => { if (!x.paiement) x.paiement = dp; }); continue; }
+        const dates = [...t.matchAll(/\d\d\/\d\d\/\d{4}/g)].map(x => iso(x[0]));
+        if (dates.length >= 2) {
+          const nums = l.c.filter(c => !/\d\d\/\d\d\/\d{4}/.test(c.s)).map(c => num(c.s)).filter(x => x !== null);
+          let trouve = null;
+          for (let i = 0; i < nums.length && !trouve; i++) {
+            if (!Number.isInteger(nums[i]) || nums[i] < 1 || nums[i] > 400) continue;
+            for (let j = i + 1; j < nums.length - 1 && !trouve; j++)
+              for (let k = j + 1; k < nums.length && !trouve; k++)
+                if (nums[j] > 0 && Math.abs(nums[i] * nums[j] - nums[k]) <= 0.06) trouve = { jours: nums[i], journalier: nums[j], brut: nums[k], reste: nums.slice(k + 1) };
+          }
+          if (trouve) {
+            const [du, au] = dates.length >= 3 ? dates.slice(-2) : dates.slice(0, 2);
+            const nature = l.c.filter(c => !/\d\d\/\d\d\/\d{4}/.test(c.s) && num(c.s) === null).map(c => c.s).join(" ").replace(/\s+/g, " ").trim();
+            der = { du, au, jours: trouve.jours, journalier: trouve.journalier, brut: trouve.brut, csg: null, crds: null, pas: null, risque, nature, ref, paiement: dates.length >= 3 ? dates[0] : paiement };
+            // Attestation annuelle : colonnes CSG, CRDS, net éventuellement à la suite
+            const r = trouve.reste.map(Math.abs);
+            if (r.length >= 3 && Math.abs(der.brut - r[0] - r[1] - r[2]) <= 0.06) { der.csg = r[0]; der.crds = r[1]; }
+            res.ij.push(der);
+            continue;
+          }
+        }
+        if (!der) continue;
+        if (/R\.?\s?D\.?\s?S\b|CRDS/i.test(t) && der.crds === null) { const x = dernierNombre(l); if (x !== null) der.crds = Math.abs(x); }
+        else if (/C\.?\s?S\.?\s?G\b/i.test(t) && der.csg === null) { const x = dernierNombre(l); if (x !== null) der.csg = Math.abs(x); }
+        else if (/IMPOT SUR LE REVENU|PR[ÉE]L[ÈE]VEMENT [ÀA] LA SOURCE/i.test(t) && der.pas === null) { const x = dernierNombre(l); if (x !== null) der.pas = Math.abs(x); }
+      }
+    }
+    res.ij.forEach(x => { x.net = Math.round((x.brut - (x.csg || 0) - (x.crds || 0)) * 100) / 100; });
+    if (res.ij.length) res.vide = false;
+    return res;
+  }
+
   function detecter(pages) {
     const t = pages.map(items => items.map(i => i.str).join(" ")).join(" ");
     if (/FEUILLE (HORAIRE|DE DECOMPTE) D'ACTIVITE|CARNET DE VOL - EP5|NAVIGANT EP4/.test(t)) return "ep4";
     if (/BULLETIN DE PAIE/.test(t) && /Éléments de revenu brut/.test(t)) return "bulletin-af";
+    if (/indemnit[ée]s journali[èe]res/i.test(t) && /(Assurance Maladie|ameli|CPAM|Caisse Primaire)/i.test(t) && !/BULLETIN DE PAIE/.test(t)) return "ij";
     return "autre";
   }
 
@@ -312,10 +365,11 @@
     const genre = detecter(pages);
     if (genre === "ep4") return lireEP4(pages);
     if (genre === "bulletin-af") return lireBulletinAF(pages);
+    if (genre === "ij") return lireReleveIJ(pages);
     const g = root.ImportPDF ? root.ImportPDF.analyser(pages) : { lignes: [], totaux: {} };
     return { type: "bulletin", format: "autre", lignes: g.lignes, totaux: g.totaux, infos: {}, observations: [], meta: {} };
   }
 
-  const API = { lireDocument, lireEP4, lireBulletinAF, detecter, cellules, enLignes, nbEN, nbFR };
+  const API = { lireDocument, lireEP4, lireBulletinAF, lireReleveIJ, detecter, cellules, enLignes, nbEN, nbFR };
   if (typeof module !== "undefined" && module.exports) module.exports = API; else root.ImportAF = API;
 })(typeof window !== "undefined" ? window : globalThis);

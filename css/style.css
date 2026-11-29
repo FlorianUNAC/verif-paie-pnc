@@ -262,3 +262,15 @@ footer a{color:var(--framboise)}
   textarea{border:1px solid var(--bord);min-height:0;height:auto;overflow:visible}
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
+
+/* Arrêts maladie et IJ */
+.tab-arrets{min-width:520px}
+.tab-arrets td .src{font-size:11.5px;color:var(--muet);white-space:nowrap}
+.tab-arrets .vide-arrets{color:var(--muet);font-size:13px;padding:6px 3px}
+.calc-arret{margin-top:14px;background:var(--rose-clair);border-radius:14px;padding:14px 16px}
+.calc-arret h3{margin:0 0 8px;font-size:15px;color:var(--prune)}
+.calc-arret dl{display:grid;grid-template-columns:1fr auto;gap:5px 14px;margin:0;font-size:13.5px}
+.calc-arret dt{color:var(--texte)}
+.calc-arret dd{margin:0;text-align:right;font-weight:700;font-variant-numeric:tabular-nums;color:var(--prune)}
+.calc-arret .note{margin:10px 0 0;font-size:12.5px;color:var(--muet);line-height:1.4}
+.tab-ij-releve{margin-top:12px}
