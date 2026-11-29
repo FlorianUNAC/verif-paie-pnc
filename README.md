@@ -14,6 +14,8 @@ Déposer l'**EP4/EP5** du mois d'activité et le **bulletin de paie** du mois su
 - **Bulletin** : période, emploi, observations (congés), éléments de revenu brut avec leur code (`RAP 202610`…), totaux (brut, cotisations, net), commentaires (taux individuel de PV, heures créditées de M-1, découchers).
 - **Concordance** : coefficient réellement appliqué sur l'EP4, recalcul de chaque vol selon l'accord, PV de l'EP4 = PV payées, garantie mensuelle, heures sup, heures créditées de M-1, indemnités repas, transport, découchers, jours de congés.
 
+Formats reconnus (validés sur douze mois de documents réels, décembre 2025 à novembre 2026) : bulletins à libellés abrégés (début 2026) et détaillés, bulletins complémentaires (fusionnés avec le bulletin du même mois), retenues et remboursements sous le net, rotations à cheval sur deux mois (vols coupés à minuit, escale « XXX »), heures sup sur deux lignes (part fixe et part PV), avance forfaitaire et garantie mensuelle en différence.
+
 Les documents ne quittent jamais l'appareil et ne sont pas conservés dans le dépôt.
 
 ## Contrôles
@@ -23,7 +25,7 @@ Les documents ne quittent jamais l'appareil et ne sont pas conservés dans le d�
 | Primes de vol | HC rémunérées × coefficient PV/HC, + nuit (0,5 × Cmt × heures de nuit × coef.), + vols de plus de 10 h (0,7 PV par unité de majoration), + forfait maladie (80 PV / 30 par jour) ; au moins le minimum garanti. |
 | Coefficient | 1,08 (MC) / 1,07 (LC) jusqu'à l'activité de septembre 2026 ; 1,115 (MC) / 1,10 (LC) à partir de l'activité d'octobre 2026 (payée fin novembre). Détecte un bulletin calculé avec l'ancien coefficient. |
 | Minimum garanti | MC : (30es de présence + 30es de maladie) × 85 / 30 ; LC : (1,127 × 30es de présence + 30es de maladie) × 85 / 30. |
-| Heures sup | HC décomptées au-delà de 75 (65 / 57,5 / 50 en temps alterné), seuil abaissé de 2,5 h par jour d'absence, plancher 16 h. Montant estimé : 1/75e du fixe majoré de 25 % + 25 % de la PV horaire. |
+| Heures sup | HC décomptées au-delà de 75 (65 / 57,5 / 50 en temps alterné), seuil abaissé de 2,5 h par jour d'absence, plancher 16 h. Montant : 1/75e du fixe (et de la prime de fonction) majoré de 25 % + 25 % du taux moyen de PV (total PV ÷ HC décomptées) par heure. |
 | Heures créditées (mode rotation) | Par service de vol H1 = sup(Hcv ; Hct), par rotation H2 = sup(Hca ; ΣH1). Hcv = Σ temps de vol × Cmt + MEP/2 (réf. + 10 min MC / + 30 min LC pour la rémunération) ; Hct = TSV / 1,64 (MC, TSV mini 5,74 h) ou / 1,75 (LC, TSV mini 7 h) ; Hca = 4 HC par jour (MC) ou TA × 5/24 (LC) ; Cmt = sup(70 / (21 Tme + 30) ; 1). Sol : 4 HC par jour, 2 par demi-journée, 3 par réserve non déclenchée, e-learning à 70 %. |
 | Éléments fixes | Traitement fixe (réduit d'1/30e par jour non payé), prime de fonction CC/CCP (barème au 1er octobre 2026), prime HST/STW déclenché CC (20 € par HCV). |
 | Congés, maladie | Nombre de jours SGMM, estimation au 1/30e (fixe + moyenne des PV sur 12 mois) ; rappel du maintien maladie. |
@@ -44,6 +46,7 @@ Sources : Accord collectif PNC 2023-2028, chapitre B ; Accord PNC « conditions 
 ## À faire
 
 - Valider l'import sur un EP4 moyen-courrier (services de vol à plusieurs étapes, MEP).
-- Valider les formules d'heures sup, de congés (SGMM) et de maladie avec la gestion PNC.
+- Comprendre le calcul de la garantie mensuelle appliqué par Air France (toujours supérieur ou égal au minimum de l'accord sur 2026).
+- Valider les règles de congés (SGMM) et de maladie avec la gestion PNC.
 
 Outil d'aide sans valeur contractuelle : seul le bulletin fait foi.

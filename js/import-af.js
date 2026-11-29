@@ -125,7 +125,7 @@
         const o = affecter(cols, l.c);
         const r = { date: o.date, vol: o.vol, type: o.type, sab: o.sab, dep: o.dep, arr: o.arr };
         for (const k of NUM_DEC) r[k] = nbEN(o[k]);
-        r.sol = r.hvReel === null && r.hv100r === null && r.h2r === null;
+        r.sol = /^T?SOL$/i.test(r.vol || "") || (r.hvReel === null && r.hv100r === null && r.hcv === null && r.hct === null);
         res.decompte.push(r);
       }
     }
@@ -207,12 +207,26 @@
       }
       return o;
     };
+    const info = (lib, code, v) => {
+      const L = sansAccent(lib);
+      if (/TAUX INDIVIDUEL PRIME DE VOL|TX PR\.?\s?VOL/.test(L)) res.infos.pvei = v;
+      else if (/HEURES CREDITEES|H\.?\s?CREDITEES/.test(L)) res.infos.hcM1 = v;
+      else if (/DECOUCHER/.test(L)) { res.infos.decouchers = (res.infos.decouchers || 0) + v; const m = String(code).match(/RAP (\d{4})(\d\d)/); if (m) { const k = `${m[1]}-${m[2]}`; (res.infos.decouchersParMois = res.infos.decouchersParMois || {})[k] = ((res.infos.decouchersParMois || {})[k] || 0) + v; } }
+      else if (/BRUT FISCAL/.test(L)) res.infos.brutFiscal = v;
+      else (res.infos.autres = res.infos.autres || []).push({ libelle: lib, code, valeur: v });
+    };
+    const estInfo = lib => /TAUX INDIVIDUEL|TX PR\.?\s?VOL|HEURES CREDITEES|H\.?\s?CREDITEES|DECOUCHER|BRUT FISCAL|RETRAITE SUP|CUMUL RETRAITE|FRAIS PRO/.test(sansAccent(lib));
     pages.forEach((items, ip) => {
       const lignes = enLignes(cellules(items), 2.5);
       const tout = lignes.map(l => l.texte).join("\n");
+      section = null; cols = null;
+      if (/BULLETIN DE PAIE COMPLEMENTAIRE/.test(tout)) res.meta.complementaire = true;
+      const paye = tout.match(/PAYE LE : (\d\d)\/(\d\d)\/(\d{4})/); if (paye) res.meta.payeLe = `${paye[1]}/${paye[2]}/${paye[3]}`;
       const per = tout.match(/PERIODE DU (\d\d)\/(\d\d)\/(\d{4})/);
-      if (per && !res.meta.ymPaie) res.meta.ymPaie = `${per[3]}-${per[2]}`;
-      const paye = tout.match(/PAYE LE : (\d\d\/\d\d\/\d{4})/); if (paye) res.meta.payeLe = paye[1];
+      if (!res.meta.ymPaie) {
+        if (per && per[2] !== "00") res.meta.ymPaie = `${per[3]}-${per[2]}`;
+        else if (paye) res.meta.ymPaie = `${paye[3]}-${paye[2]}`;
+      }
       if (ip === 0) {
         // Emploi, niveau, échelon, contrat, taux d'activité
         const lh = lignes.find(l => l.c.some(c => c.s === "EMPLOI / SPECIALITE"));
@@ -239,19 +253,19 @@
       for (const l of lignes) {
         const t = l.texte, T = sansAccent(t);
         if (l.c.some(c => c.s === "Éléments de revenu brut")) { section = "brut"; cols = colsDe(l, [["Quantité", "nombre"], ["Valeur unitaire", "taux"], ["Montant", "montant"]]); continue; }
-        if (/Cotisations et contributions sociales obligatoires|Autres cotisations et contributions sociales/.test(t)) { section = "cotis"; cols = null; continue; }
+        if (/Cotisations et contributions sociales/.test(t)) { section = "cotis"; cols = null; continue; }
         if (/^Autres éléments de paie/.test(t)) { section = "autres"; cols = colsDe(l, [["Quantité", "nombre"], ["Valeur unitaire", "taux"], ["Montant", "montant"]]); continue; }
         if (/^COMMENTAIRES/.test(T)) { section = "comment"; continue; }
         const nums = l.c.map(c => nbFR(c.s)).filter(x => x !== null);
         if (/^TOTAL BRUT/.test(T)) { res.totaux.brut = nums[nums.length - 1]; section = null; continue; }
         if (/^TOTAL DES COTISATIONS/.test(T)) { res.totaux.cotisations = nums[0]; res.totaux.cotisationsEmployeur = nums[1]; section = null; continue; }
         if (/MONTANT NET SOCIAL/.test(T)) { res.totaux.netSocial = nums[0]; continue; }
-        if (/^NET BULLETIN/.test(T)) { res.totaux.netBulletin = nums[nums.length - 1]; continue; }
+        if (/NET BULLETIN/.test(T)) { res.totaux.netBulletin = nums[nums.length - 1]; section = section === "autres" ? "autres" : section; continue; }
         if (/NET A PAYER AVANT IMPOT/.test(T)) { res.totaux.netAvantImpot = nums[nums.length - 1]; section = null; continue; }
         if (/IMPOT SUR LE REVENU PRELEVE A LA SOURCE/.test(T) && !/TOTAUX/.test(T)) { res.totaux.pas = nums[nums.length - 1]; continue; }
         if (/^MENSUEL/.test(T)) {
-          const hdr = lignes.find(x => x.c.some(c => c.s === "Net à payer au salarié"));
-          const hNet = hdr && hdr.c.find(c => c.s === "Net à payer au salarié");
+          const hdr = lignes.find(x => x.c.some(c => /^Net (à payer|payé)/.test(c.s)));
+          const hNet = hdr && hdr.c.find(c => /^Net (à payer|payé)/.test(c.s));
           const cNet = hNet && l.c.filter(c => nbFR(c.s) !== null).sort((p, q) => Math.abs(centre(p) - centre(hNet)) - Math.abs(centre(q) - centre(hNet)))[0];
           if (cNet) res.totaux.netPaye = nbFR(cNet.s);
           const vals = l.c.filter(c => nbFR(c.s) !== null);
@@ -263,16 +277,9 @@
           const lib = l.c.filter(c => c.u >= 65 && nbFR(c.s) === null && /[A-Za-zÀ-ÿ]/.test(c.s)).map(c => c.s).join(" ");
           const valeurs = l.c.filter(c => c.u >= 65 && nbFR(c.s) !== null);
           if (!lib || !valeurs.length) continue;
-          if (section === "comment") {
-            const v = nbFR(valeurs[valeurs.length - 1].s), L = sansAccent(lib);
-            if (/TAUX INDIVIDUEL PRIME DE VOL/.test(L)) res.infos.pvei = v;
-            else if (/HEURES CREDITEES/.test(L)) res.infos.hcM1 = v;
-            else if (/DECOUCHER/.test(L)) res.infos.decouchers = (res.infos.decouchers || 0) + v;
-            else if (/BRUT FISCAL/.test(L)) res.infos.brutFiscal = v;
-            else (res.infos.autres = res.infos.autres || []).push({ libelle: lib, code, valeur: v });
-            continue;
-          }
+          if (section === "comment" || (section === "autres" && estInfo(lib))) { info(lib, code, nbFR(valeurs[valeurs.length - 1].s)); continue; }
           const o = cols && cols.length ? rangerFin(cols, valeurs) : {};
+          if (section === "autres") { o.nombre = ""; o.taux = ""; }
           if (!cols || !cols.length) { const v = valeurs.map(c => c.s); o.montant = v[v.length - 1]; if (v.length === 3) { o.nombre = v[0]; o.taux = v[1]; } }
           res.lignes.push({ code, libelle: lib, nombre: o.nombre || "", taux: o.taux || "", montant: o.montant || "", section });
         }

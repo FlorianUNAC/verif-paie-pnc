@@ -107,57 +107,90 @@
     };
   }
 
-  /* ---------- EP4 : recalcul indépendant, vol par vol (art. 4.2 à 4.6) ---------- */
+  /* ---------- EP4 : recalcul indépendant, vol par vol (art. 4.2 à 4.6) ----------
+   * Sur l'EP4, les valeurs d'un service de vol (HCV, HCT, H1) figurent sur sa dernière étape et celles d'une
+   * rotation (HCA, H2, PV) sont répétées sur chaque étape ; le temps d'absence (T.A) figure sur la dernière étape.
+   * Un vol à cheval sur deux mois est coupé en deux pseudo-étapes (escale « XXX »), chacune comptée dans son mois. */
   function dateEP4(s) { const m = String(s || "").match(/^(\d\d)\/(\d\d)\/(\d\d)$/); return m ? Date.UTC(2000 + Number(m[3]), Number(m[2]) - 1, Number(m[1])) : null; }
+  function moisEP4(s) { const m = String(s || "").match(/^(\d\d)\/(\d\d)\/(\d\d)$/); return m ? `20${m[3]}-${m[2]}` : null; }
 
   function recalculEP4(ep4, regime, coef) {
     const forfait = REGLES.forfaitEtape[regime], tsvMin = REGLES.tsvMin[regime], div = REGLES.tsvDiviseur[regime];
+    const ym = ep4.entete && ep4.entete.ym;
     const vols = ep4.vols || [], pris = new Set();
-    const volDe = no => { const i = vols.findIndex((v, k) => !pris.has(k) && v.ligne === no); if (i < 0) return {}; pris.add(i); return vols[i]; };
-    const proche = (a, b) => b === null || b === undefined ? null : Math.abs(a - b) <= 0.0151;
-    const lignes = [], rotations = [];
-    let sv = [], rot = [], debut = 0;
+    const volDe = (no, dep, arr) => {
+      let i = vols.findIndex((v, k) => !pris.has(k) && v.ligne === no && v.dep === dep && v.arr === arr);
+      if (i < 0) i = vols.findIndex((v, k) => !pris.has(k) && v.ligne === no);
+      if (i < 0) return {}; pris.add(i); return vols[i];
+    };
+    const proche = (a, b) => b === null || b === undefined || a === null || a === undefined ? null : Math.abs(a - b) <= 0.0151;
+    const coupe = r => r.dep === "XXX" || r.arr === "XXX";
     const rows = (ep4.decompte || []).filter(r => !r.sol);
-    rows.forEach((r, i) => {
-      const v = volDe(r.vol);
-      const vref = v.vref ?? (r.hv100r !== null ? r.hv100r - forfait : r.hvReel);
-      const reel = v.tvReel ?? r.hvReel ?? vref;
-      const cm = r.cmt ?? cmt(r.tme ?? reel);
-      const L = { date: r.date, vol: r.vol, dep: r.dep, arr: r.arr, avion: r.type, mep: /MEP|PAX|DH/.test(r.sab || ""), vref, reel,
-        nuit: v.nuit || 0, tsv: v.tsv, ta: v.ta, cmt: cm, hv100r: vref + forfait, hv100: Math.max(vref, reel),
-        pvNuit: 0.5 * cm * (v.nuit || 0) * coef, pvVld: REGLES.maj10PV * majoration10h(reel), ep: r, ecarts: [] };
-      const verif = (k, e, lib) => { if (proche(L[k], r[e]) === false) L.ecarts.push({ champ: lib, calcule: L[k], ep4: r[e] }); };
-      if (r.tme !== null && r.cmt !== null && Math.abs(cmt(r.tme) - r.cmt) > 0.0006) L.ecarts.push({ champ: "CMT", calcule: cmt(r.tme), ep4: r.cmt });
-      if (!L.mep) { verif("hv100r", "hv100r", "HV 100 % (r)"); verif("hv100", "hv100", "HV 100 %"); }
-      verif("pvNuit", "pvNuit", "PV nuit"); verif("pvVld", "pvVld", "PV VLD");
-      lignes.push(L); sv.push(L);
-      if (r.h1 !== null || r.h1r !== null || i === rows.length - 1) {
-        const vs = sv.filter(x => !x.mep), meps = sv.filter(x => x.mep), c = L.cmt;
-        const mepH = meps.reduce((s, x) => s + Math.max(x.vref, x.reel), 0);
+    const volsCoupes = new Set(rows.filter(r => r.arr === "XXX").map(r => `${r.vol}|${r.date}`));
+    const lignes = rows.map(r => {
+      const v = volDe(r.vol, r.dep, r.arr);
+      return { date: r.date, vol: r.vol, dep: r.dep, arr: r.arr, avion: r.type, mep: /MEP|PAX|DH/.test(r.sab || ""),
+        coupe: coupe(r), autreMois: (ym && moisEP4(r.date) !== ym) || (volsCoupes.has(`${r.vol}|${r.date}`) && !coupe(r)),
+        vref: v.vref ?? null, reel: v.tvReel ?? r.hvReel ?? null, nuit: v.nuit || 0, tsv: v.tsv ?? null, ta: v.ta ?? null, ep: r, ecarts: [] };
+    });
+    // CMT du service de vol : porté par la dernière étape, appliqué aux étapes qui la précèdent
+    for (let i = lignes.length - 1, c = 1; i >= 0; i--) { if (lignes[i].ep.cmt !== null) c = lignes[i].ep.cmt; lignes[i].cmt = lignes[i].ep.cmt ?? c; }
+    const verif = (L, k, e, lib) => { if (proche(L[k], L.ep[e]) === false) L.ecarts.push({ champ: lib, calcule: L[k], ep4: L.ep[e] }); };
+    // Contrôles par étape
+    for (const L of lignes) {
+      if (L.vref !== null && !L.coupe) { L.hv100r = L.vref + forfait; L.hv100 = Math.max(L.vref, L.reel ?? L.vref); }
+      const complet = L.coupe ? lignes.find(x => x.vol === L.vol && !x.coupe && x.autreMois) : null;
+      const reelVLD = L.coupe ? (L.dep === "XXX" && complet ? complet.reel : 0) : L.reel;
+      L.pvNuit = 0.5 * L.cmt * L.nuit * coef;
+      L.pvVld = REGLES.maj10PV * majoration10h(reelVLD || 0);
+      if (L.autreMois) continue;
+      if (L.hv100r !== undefined) { verif(L, "hv100r", "hv100r", "HV 100 % (r)"); verif(L, "hv100", "hv100", "HV 100 %"); }
+      verif(L, "pvNuit", "pvNuit", "PV nuit"); verif(L, "pvVld", "pvVld", "PV VLD");
+    }
+    // Services de vol (H1) et rotations (H2)
+    const avecTA = lignes.some(x => x.ta);
+    const rotations = [];
+    let sv = [], h1s = [], rot = [], cle = null;
+    const fermerRotation = () => {
+      if (!rot.length) return;
+      const der = rot[rot.length - 1], cheval = rot.some(x => x.autreMois || x.coupe);
+      let hca = null, h2r = null, h2 = null;
+      if (!cheval) {
+        if (regime === "LC") hca = (der.ta || 0) * 5 / 24;
+        else { const d0 = dateEP4(rot[0].date), d1 = dateEP4(der.date); hca = d0 !== null && d1 !== null ? REGLES.hcJourSol * (Math.round((d1 - d0) / 864e5) + 1) : 0; }
+        h2r = Math.max(hca, h1s.reduce((s, x) => s + x.h1r, 0)); h2 = Math.max(hca, h1s.reduce((s, x) => s + x.h1, 0));
+        Object.assign(der, { hca, h2r, h2, pvRot: h2r * coef });
+        verif(der, "hca", "hca", "HCA"); verif(der, "h2r", "h2r", "H2 (r)"); verif(der, "h2", "h2", "H2"); verif(der, "pvRot", "pvVol", "PV de la rotation");
+      }
+      const idx = rotations.length; rot.forEach(x => x.rot = idx);
+      rotations.push({ debut: rot[0].date, fin: der.date, trajet: [rot[0].dep, ...rot.map(x => x.arr)].filter(x => x !== "XXX").join("-"),
+        cheval, hca, h2r, h2rEP4: der.ep.h2r, ok: rot.every(x => !x.ecarts.length) });
+      rot = []; h1s = []; sv = [];
+    };
+    lignes.forEach((L, i) => {
+      // MC sans temps d'absence : une rotation = suite d'étapes portant les mêmes HCA/H2
+      const k = L.ep.h2r !== null ? `${L.ep.hca}|${L.ep.h2r}` : null;
+      if (!avecTA && k && cle && k !== cle && rot.length && rot[rot.length - 1].ep.h2r !== null) fermerRotation();
+      if (k) cle = k;
+      rot.push(L); if (!L.autreMois && !L.coupe) sv.push(L);
+      if (L.ep.hcv !== null && !L.coupe && !L.autreMois && sv.length) {
+        const vs = sv.filter(x => !x.mep && x.hv100r !== undefined), meps = sv.filter(x => x.mep), c = L.cmt;
+        const mepH = meps.reduce((s, x) => s + Math.max(x.vref || 0, x.reel || 0), 0);
         L.hcvR = vs.reduce((s, x) => s + x.hv100r, 0) * c + mepH / 2;
         L.hcv = vs.reduce((s, x) => s + x.hv100, 0) * c + mepH / 2;
         L.hct = Math.max(Math.max(0, ...sv.map(x => x.tsv || 0)), tsvMin) / div;
         L.h1r = Math.max(L.hcvR, L.hct); L.h1 = Math.max(L.hcv, L.hct);
-        verif("hcvR", "hcvr", "HCV (r)"); verif("hcv", "hcv", "HCV"); verif("hct", "hct", "HCT"); verif("h1r", "h1r", "H1 (r)"); verif("h1", "h1", "H1");
-        rot.push({ h1r: L.h1r, h1: L.h1 }); sv = [];
-      }
-      if (r.h2 !== null || r.h2r !== null || i === rows.length - 1) {
-        const legs = lignes.slice(debut);
-        let hca;
-        if (regime === "LC") { const ta = [...legs].reverse().find(x => x.ta)?.ta || 0; hca = ta * 5 / 24; }
-        else { const d0 = dateEP4(legs[0].date), d1 = dateEP4(L.date); hca = d0 !== null && d1 !== null ? REGLES.hcJourSol * (Math.round((d1 - d0) / 864e5) + 1) : 0; }
-        L.hca = hca;
-        L.h2r = Math.max(hca, rot.reduce((s, x) => s + x.h1r, 0)); L.h2 = Math.max(hca, rot.reduce((s, x) => s + x.h1, 0));
-        verif("hca", "hca", "HCA"); verif("h2r", "h2r", "H2 (r)"); verif("h2", "h2", "H2");
-        rotations.push({ debut: legs[0].date, fin: L.date, trajet: [legs[0].dep, ...legs.map(x => x.arr)].join("-"), hca, h2r: L.h2r, h2: L.h2,
-          h2rEP4: r.h2r, h2EP4: r.h2, ok: legs.every(x => !x.ecarts.length) });
-        rot = []; debut = lignes.length;
-      }
+        verif(L, "hcvR", "hcvr", "HCV (r)"); verif(L, "hcv", "hcv", "HCV"); verif(L, "hct", "hct", "HCT"); verif(L, "h1r", "h1r", "H1 (r)"); verif(L, "h1", "h1", "H1");
+        h1s.push({ h1r: L.h1r, h1: L.h1 }); sv = [];
+      } else if (L.ep.hcv !== null) sv = [];
+      if (avecTA ? L.ta : (i === lignes.length - 1)) fermerRotation();
     });
+    fermerRotation();
+    const comptees = lignes.filter(x => !x.autreMois);
     return { lignes, rotations,
-      hcrVol: rotations.reduce((s, x) => s + x.h2r, 0), hcVol: rotations.reduce((s, x) => s + x.h2, 0),
-      pvNuit: lignes.reduce((s, x) => s + x.pvNuit, 0), pvVld: lignes.reduce((s, x) => s + x.pvVld, 0),
-      hNuit: lignes.reduce((s, x) => s + x.nuit, 0), nbEcarts: lignes.reduce((s, x) => s + x.ecarts.length, 0) };
+      hcrVol: rotations.reduce((s, x) => s + (x.h2r || 0), 0),
+      pvNuit: comptees.reduce((s, x) => s + x.pvNuit, 0), pvVld: comptees.reduce((s, x) => s + x.pvVld, 0),
+      hNuit: comptees.reduce((s, x) => s + x.nuit, 0), nbEcarts: lignes.reduce((s, x) => s + x.ecarts.length, 0) };
   }
 
   /* Coefficient effectivement appliqué sur l'EP4 (PV ÷ HC rémunérées) */
@@ -173,10 +206,15 @@
     const coefAncien = ancienCoef(regime);
     const tf = n(p.tf), pvei = n(p.pvei);
     const a = p.absences || {};
-    const jMaladie = n(a.maladie), jConges = n(a.conges), jAT = n(a.at), jInapt = n(a.inaptitude), jSansSolde = n(a.sansSolde);
+    const jMaladie0 = n(a.maladie), jConges = n(a.conges), jAT = n(a.at), jInapt = n(a.inaptitude), jSansSolde = n(a.sansSolde);
     const taux = p.tempsAlterne && REGLES.seuilHSTempsAlterne[p.tempsAlterne] ? p.tempsAlterne : null;
+    let jMaladie = jMaladie0;
     const seuilBase = taux ? REGLES.seuilHSTempsAlterne[taux] : REGLES.seuilHS;
     const ep4 = p.mode === "ep4" && p.ep4 ? p.ep4 : null;
+    const obs = (p.observations || []).filter(o => o && o.du && o.au && p.ymActivite);
+    const joursObs = re => obs.filter(o => re.test(String(o.libelle || "").toUpperCase())).reduce((s, o) => s + joursDansMois(o.du, o.au, p.ymActivite), 0);
+    const jSansCertif = joursObs(/MAL\.?\s?S\/?\s?CERTIF|SANS CERTIF/);
+    if (!jMaladie && ep4) jMaladie = joursObs(/^MALADIE/);
 
     let hcVolR, hcVolD, hcSolR, hcSolD, pvNuit, pvNuitAncien, unites10, hNuit, rotations = [], recalcul = null, kEP4 = null;
     let presence, joursAbattement;
@@ -191,8 +229,8 @@
       pvNuitAncien = kEP4 ? nuitEP4 * coefAncien / kEP4 : recalcul.pvNuit * coefAncien / coef;
       unites10 = (tot.pvVld ?? recalcul.pvVld) / REGLES.maj10PV;
       hNuit = recalcul.hNuit;
-      presence = t.nb30 ?? Math.max(0, 30 - (jMaladie + jConges + jAT + jInapt + jSansSolde));
-      joursAbattement = 30 - presence;
+      presence = Math.max(0, (t.nb30 ?? Math.max(0, 30 - (jMaladie + jConges + jAT + jInapt + jSansSolde))) - jSansCertif);
+      joursAbattement = 30 - (t.nb30 ?? presence);
     } else {
       if (p.mode === "detail") {
         rotations = (p.rotations || []).map(r => calculRotation(r, regime, coef));
@@ -228,7 +266,9 @@
 
     const seuil = Math.max(REGLES.seuilHSPlancher, seuilBase - REGLES.abattementHSJour * joursAbattement);
     const hs = Math.max(0, hcD - seuil);
-    const hsMontantEstime = hs * (1.25 * tf / 75 + 0.25 * coef * pvei);
+    const tauxMoyenPVHC = ep4 && ep4.totaux && ep4.totaux.totalPV && ep4.totaux.calculHS ? ep4.totaux.totalPV / ep4.totaux.calculHS : (hcD ? pvActivite / hcD : coef);
+    const hsTaux = 1.25 * (tf + (p.fonction === "CC" || p.fonction === "CCP" ? n(p.primeFonction) : 0)) / 75 + 0.25 * tauxMoyenPVHC * pvei;
+    const hsMontantEstime = hs * hsTaux;
 
     const joursNonPayes = n(p.joursNonPayesFixe);
     const tfAttendu = tf * Math.max(0, 30 - joursNonPayes) / 30;
@@ -243,7 +283,7 @@
       rotations, hcVolR, hcVolD, hcSolR, hcSolD, hcR, hcD, hNuit,
       pvHC, pvNuit, pv10, unites10, pvMaladie, pvActivite, pvActiviteAncien,
       presence, mg, pvDues, pvDuesAncien, garantieAppliquee,
-      seuilBase, seuil, joursAbattement, hs, hsMontantEstime,
+      seuilBase, seuil, joursAbattement, hs, hsMontantEstime, hsTaux, jSansCertif,
       tf, pvei, tfAttendu, joursNonPayes, primeFonction, primeFonctionRef, primeCCdeclenche,
       joursSGMM, sgmmJour, jMaladie, jConges
     };
@@ -275,9 +315,10 @@
     /* 1. Calcul de chaque ligne */
     const lignesCalc = [];
     for (const l of L) {
+      if (l.type === "surnet") continue;
       const nb = val(l, "nombre"), tx = val(l, "taux"), mt = val(l, "montant");
       if (nb === null || tx === null || mt === null || nb === 0 || tx === 0) continue;
-      const formes = l.type === "garantie" ? [nb - tx] : l.type === "cotisation" ? [nb * tx / 100] : [nb * tx, nb * tx / 100, nb * tx / 30];
+      const formes = l.type === "cotisation" ? [nb * tx / 100] : [nb * tx, nb * tx / 100, nb * tx / 30, nb * tx / 360, nb - tx];
       const att = formes.reduce((b, f) => Math.abs(f - mt) < Math.abs(b - mt) ? f : b, formes[0]);
       lignesCalc.push({ lib: l.libelle, ok: Math.abs(att - mt) <= tolerance(mt), attendu: att, montant: mt, retenue: ["cotisation", "pas"].includes(l.type) });
     }
@@ -286,7 +327,7 @@
       const impact = fausses.reduce((s, f) => s + (f.retenue ? (Math.abs(f.montant) - Math.abs(f.attendu)) : (f.attendu - f.montant)), 0);
       add({ id: "arith", groupe: "Calcul des lignes", statut: fausses.length ? "ecart" : "ok",
         titre: fausses.length ? `${fausses.length} ligne(s) où le calcul ne tombe pas juste` : `Calcul juste sur les ${lignesCalc.length} lignes avec quantité et taux`,
-        detail: fausses.length ? fausses.map(f => `${f.lib || "Ligne"} : ${fmtE(f.attendu)} calculés, ${fmtE(f.montant)} sur le bulletin`).join(" · ") : "Quantité × valeur unitaire = montant (le traitement fixe est en trentièmes, la garantie en différence).",
+        detail: fausses.length ? fausses.map(f => `${f.lib || "Ligne"} : ${fmtE(f.attendu)} calculés, ${fmtE(f.montant)} sur le bulletin`).join(" · ") : "Quantité × valeur unitaire = montant (traitement fixe en trentièmes, garantie et avance forfaitaire en différence, PUA au 1/360e).",
         impact: fausses.length ? eur(impact) : 0 });
     }
 
@@ -321,10 +362,10 @@
       if (lgar.length) {
         const garTotal = lgar.reduce((s, l) => s + (val(l, "nombre") || 0), 0);
         const ok = totalPaye + 0.5 >= Math.max(mgE, A.pvActivite * A.pvei);
-        add({ id: "mg", groupe: "Primes de vol", statut: ok ? "ok" : "ecart", impact: ok ? 0 : eur(Math.max(mgE, A.pvActivite * A.pvei) - totalPaye),
-          titre: ok ? `Garantie mensuelle appliquée : complément de ${fmtE(garE)}` : "Garantie mensuelle insuffisante",
-          detail: `Primes de vol garanties par Air France : ${fmtE(garTotal || totalPaye)} (PV payées ${fmtE(payeE)} + complément ${fmtE(garE)}) · minimum selon l'accord : ${fmtPV(A.mg)} PV × ${fmtE(A.pvei)} = ${fmtE(mgE)} (${A.presence} trentièmes de présence).` +
-            (ok && garTotal > mgE + 1 ? " Le montant garanti par Air France est supérieur à ce minimum : rien à réclamer." : "") });
+        add({ id: "mg", groupe: "Primes de vol", statut: ok ? "ok" : "verif", impact: 0,
+          titre: ok ? `Garantie mensuelle appliquée : complément de ${fmtE(garE)}` : `Garantie mensuelle inférieure de ${fmtE(Math.max(mgE, A.pvActivite * A.pvei) - totalPaye)} au minimum calculé`,
+          detail: `Primes de vol garanties par Air France : ${fmtE(garTotal || totalPaye)} (PV payées ${fmtE(payeE)} + complément ${fmtE(garE)}) · minimum selon l'accord : ${fmtPV(A.mg)} PV × ${fmtE(A.pvei)} = ${fmtE(mgE)} (${A.presence} trentièmes de présence${A.jSansCertif ? `, dont ${A.jSansCertif} j de maladie sans certificat déduits` : ""}).` +
+            (ok && garTotal > mgE + 1 ? " Le montant garanti par Air France est supérieur à ce minimum : rien à réclamer." : (ok ? "" : " Demandez le détail du calcul de la garantie à la gestion PNC.")) });
       } else if (A.garantieAppliquee && lpv.length) {
         const manque = mgE - totalPaye;
         if (manque > 0.5) add({ id: "mg", groupe: "Primes de vol", statut: "ecart", impact: eur(manque), titre: "Minimum garanti non appliqué",
@@ -339,14 +380,14 @@
     /* 3. Heures supplémentaires */
     const lhs = deType("hs");
     if (A.hcD > 0) {
-      const hsPayees = somme(lhs, "nombre");
+      const hsPayees = lhs.reduce((m, l) => Math.max(m, val(l, "nombre") || 0), 0);
       const det = `Heures créditées décomptées : ${fmtH(A.hcD)} HC · seuil : ${fmtH(A.seuil)} HC` +
         (A.joursAbattement ? ` (${fmtH(A.seuilBase)} − 2,5 h × ${A.joursAbattement} j)` : "") +
         ` · heures sup dues : ${fmtH(A.hs)} · payées : ${lhs.length ? fmtH(hsPayees) : "aucune"}`;
       if (A.hs < 0.05 && !lhs.length) add({ id: "hs", groupe: "Heures supplémentaires", statut: "ok", titre: "Pas d'heures supplémentaires dues ce mois", detail: det });
       else if (lhs.length && Math.abs(A.hs - hsPayees) <= 0.05) add({ id: "hs", groupe: "Heures supplémentaires", statut: "ok", titre: `Heures supplémentaires conformes (${fmtH(A.hs)} h)`, detail: det });
-      else if (A.hs > hsPayees) add({ id: "hs", groupe: "Heures supplémentaires", statut: "ecart", impact: eur((A.hs - hsPayees) * (1.25 * A.tf / 75 + 0.25 * A.coef * A.pvei)), estime: true,
-        titre: `Il manque ${fmtH(A.hs - hsPayees)} heure(s) supplémentaire(s)`, detail: det + " · Montant estimé : 1/75e du fixe majoré de 25 % + 25 % de la PV horaire." });
+      else if (A.hs > hsPayees) add({ id: "hs", groupe: "Heures supplémentaires", statut: "ecart", impact: eur((A.hs - hsPayees) * A.hsTaux), estime: true,
+        titre: `Il manque ${fmtH(A.hs - hsPayees)} heure(s) supplémentaire(s)`, detail: det + ` · Montant : 1/75e du fixe (et de la prime de fonction) majoré de 25 % + 25 % du taux moyen de PV par heure créditée, soit ${fmtE(A.hsTaux)} par heure.` });
       else add({ id: "hs", groupe: "Heures supplémentaires", statut: "verif", titre: `${fmtH(hsPayees - A.hs)} heure(s) sup payée(s) au-delà du calcul`, detail: det });
     }
 
@@ -366,7 +407,7 @@
         add({ id: "recalc", groupe: G, statut: ecarts.length ? "verif" : "ok",
           titre: ecarts.length ? `Recalcul : écart sur ${ecarts.length} vol(s) sur ${R.lignes.length}` : `Heures créditées recalculées : identiques sur les ${R.lignes.length} vols`,
           detail: ecarts.length ? ecarts.map(x => `${x.date} ${x.vol} : ` + x.ecarts.map(e => `${e.champ} ${fmtH(e.calcule)} (EP4 ${fmtH(e.ep4)})`).join(", ")).join(" · ")
-            : `Temps de vol, TSV, temps d'absence, nuit et vols de plus de 10 h recalculés selon l'accord : ${fmtH(R.hcrVol)} HC rémunérées vol.` });
+            : `Temps de vol, TSV, temps d'absence, nuit et vols de plus de 10 h recalculés selon l'accord.` + (R.rotations.some(x => x.cheval) ? ` ${R.rotations.filter(x => x.cheval).length} rotation(s) à cheval sur deux mois : heures réparties entre les deux EP4, contrôlées vol par vol.` : "") });
       }
       if (T4.totalPV !== null && T4.totalPV !== undefined && T4.total) {
         const somme4 = (T4.total.pv || 0) + (T4.total.pvNuit || 0) + (T4.total.pvVld || 0);
@@ -377,7 +418,7 @@
       if (T4.seuilHS !== null && T4.seuilHS !== undefined) {
         const okS = Math.abs(T4.seuilHS - A.seuil) <= 0.01, okH = Math.abs((T4.hsNb || 0) - A.hs) <= 0.05;
         add({ id: "seuil4", groupe: G, statut: okS && okH ? "ok" : "verif",
-          titre: okS && okH ? `Seuil d'heures sup juste (${fmtH(T4.seuilHS)} HC pour ${A.presence} trentièmes)` : "Seuil ou nombre d'heures sup de l'EP4 à vérifier",
+          titre: okS && okH ? `Seuil d'heures sup juste (${fmtH(T4.seuilHS)} HC pour ${T4.nb30 ?? A.presence} trentièmes)` : "Seuil ou nombre d'heures sup de l'EP4 à vérifier",
           detail: `EP4 : seuil ${fmtH(T4.seuilHS)}, calcul HS ${fmtH(T4.calculHS)}, HS ${fmtH(T4.hsNb || 0)} · recalcul : seuil ${fmtH(A.seuil)}, HS ${fmtH(A.hs)}.` });
       }
       // Concordance
@@ -398,26 +439,34 @@
           detail: `Bulletin : ${fmtH(infos.hcM1)} · EP4 (calcul HS) : ${fmtH(T4.calculHS)}.` });
       }
       const F = (ep4.frais && ep4.frais.totaux) || {};
-      const lir = deType("ir");
+      const codeYM = l => { const m = String(l.code || "").match(/RAP\s*(\d{4})(\d\d)/); return m ? `${m[1]}-${m[2]}` : null; };
+      const duMois = l => !ymEP4 || !codeYM(l) || codeYM(l) === ymEP4;
+      const lirTout = deType("ir").filter(duMois), doubles = lirTout.filter(l => /DOUBL/.test(sansAcc(l.libelle))), lir = lirTout.filter(l => !doubles.includes(l));
       if (lir.length || F.exo || F.nonExo) {
-        const exo = lir.filter(l => /N\.?\s?SOUMIS|NON SOUMIS|EXO/.test(sansAcc(l.libelle))), non = lir.filter(l => !exo.includes(l));
+        const estExo = l => { const x = sansAcc(l.libelle); return /N\.?\s?SOUMIS|NON SOUMIS/.test(x) || (/EXONER/.test(x) && !/NON EXONER/.test(x)); };
+        const exo = lir.filter(estExo), non = lir.filter(l => !estExo(l));
         const se = somme(exo, "montant"), sn = somme(non, "montant"), ae = F.exo || 0, an = F.nonExo || 0;
-        const ok = Math.abs(se - ae) <= 0.02 && Math.abs(sn - an) <= 0.02;
-        add({ id: "ir", groupe: C, statut: ok ? "ok" : "ecart", impact: ok ? 0 : eur(ae + an - se - sn),
-          titre: ok ? `Indemnités repas conformes (${fmtE(ae + an)})` : `Indemnités repas : ${fmtE(ae + an - se - sn)} d'écart avec l'EP4`,
-          detail: `EP4 : ${fmtE(ae)} exonérés + ${fmtE(an)} non exonérés · bulletin : ${fmtE(se)} + ${fmtE(sn)}.` });
+        const okTotal = Math.abs(se + sn - ae - an) <= 0.11, ok = okTotal && Math.abs(se - ae) <= 0.11;
+        add({ id: "ir", groupe: C, statut: ok ? "ok" : (okTotal ? "verif" : "ecart"), impact: okTotal ? 0 : eur(ae + an - se - sn),
+          titre: ok ? `Indemnités repas conformes (${fmtE(ae + an)})` : (okTotal ? "Indemnités repas : bon total, répartition exonéré / non exonéré différente" : `Indemnités repas : ${fmtE(ae + an - se - sn)} d'écart avec l'EP4`),
+          detail: `EP4 : ${fmtE(ae)} exonérés + ${fmtE(an)} non exonérés · bulletin : ${fmtE(se)} + ${fmtE(sn)}.` + (doubles.length ? ` Indemnités doublées de fin d'année en plus : ${fmtE(somme(doubles, "montant"))}.` : "") });
       }
-      const ltr = deType("transport").filter(l => /TRANSPORT/.test(sansAcc(l.libelle)));
-      if (F.km || ltr.length) {
-        const km = somme(ltr, "nombre"), ok = Math.abs(km - (F.km || 0)) <= 0.01;
+      // Indemnité transport exonérée : trajets liés aux vols (les journées sol de l'EP4 sont indemnisées à part)
+      const ltr = deType("transport").filter(l => /TRANSPORT/.test(sansAcc(l.libelle)) && /EXO/.test(sansAcc(l.libelle)) && duMois(l));
+      const fl = (ep4.frais && ep4.frais.lignes) || [];
+      const kmVols = fl.filter(x => /^\d{3,5}$/.test(x.ligne)).reduce((s, x) => s + (x.km || 0), 0), kmSol = fl.filter(x => !/^\d{3,5}$/.test(x.ligne)).reduce((s, x) => s + (x.km || 0), 0);
+      if (kmVols || ltr.length) {
+        const km = somme(ltr, "nombre"), ok = Math.abs(km - kmVols) <= 0.01;
         const tx = ltr.length ? val(ltr[0], "taux") || 0 : 0;
-        add({ id: "km", groupe: C, statut: ok ? "ok" : "ecart", impact: ok ? 0 : eur(((F.km || 0) - km) * tx),
-          titre: ok ? `Indemnité transport : ${fmtH(km)} km retrouvés` : `Indemnité transport : ${fmtH(km)} km payés pour ${fmtH(F.km || 0)} km sur l'EP4`, detail: "" });
+        add({ id: "km", groupe: C, statut: ok ? "ok" : "ecart", impact: ok ? 0 : eur((kmVols - km) * tx),
+          titre: ok ? `Indemnité transport : ${fmtH(km)} km retrouvés` : `Indemnité transport : ${fmtH(km)} km payés pour ${fmtH(kmVols)} km de trajets liés aux vols`,
+          detail: `Trajets liés aux vols sur l'EP4 : ${fmtH(kmVols)} km` + (kmSol ? ` (plus ${fmtH(kmSol)} km pour les journées sol, indemnisés à part)` : "") + "." });
       }
-      if (F.mtDec || infos.decouchers) {
-        const ok = Math.abs((F.mtDec || 0) - (infos.decouchers || 0)) <= 0.02;
+      const decB = infos.decouchersParMois && ymEP4 && infos.decouchersParMois[ymEP4] !== undefined ? infos.decouchersParMois[ymEP4] : (infos.decouchers || 0);
+      if (F.mtDec || decB) {
+        const ok = Math.abs((F.mtDec || 0) - decB) <= 0.02;
         add({ id: "dec", groupe: C, statut: ok ? "ok" : "verif", titre: ok ? `Découchers identiques (${fmtE(F.mtDec || 0)})` : "Montant des découchers différent",
-          detail: `EP4 : ${fmtE(F.mtDec || 0)} · bulletin : ${fmtE(infos.decouchers || 0)}.` });
+          detail: `EP4 : ${fmtE(F.mtDec || 0)} · bulletin : ${fmtE(decB)}.` });
       }
     }
 
@@ -467,7 +516,7 @@
     const t = totaux || {};
     const brut = parseNombre(t.brut);
     if (isFinite(brut) && brut > 0) {
-      const gains = L.filter(l => !["cotisation", "pas"].includes(l.type));
+      const gains = L.filter(l => !["cotisation", "pas", "surnet"].includes(l.type));
       const sg = somme(gains, "montant"), e = brut - sg;
       add({ id: "brut", groupe: "Totaux", statut: Math.abs(e) <= 0.05 ? "ok" : "verif",
         titre: Math.abs(e) <= 0.05 ? `Total brut juste (${fmtE(brut)})` : `Le brut (${fmtE(brut)}) ne correspond pas aux lignes (${fmtE(sg)})`,
@@ -475,14 +524,18 @@
       const net = parseNombre(t.netAvantImpot);
       const cot = isFinite(parseNombre(t.cotisations)) ? Math.abs(parseNombre(t.cotisations)) : (deType("cotisation").length ? Math.abs(somme(deType("cotisation"), "montant")) : NaN);
       if (isFinite(net) && isFinite(cot)) {
-        const calc = brut - cot, dn = net - calc;
+        const sur = deType("surnet"), ss = somme(sur, "montant");
+        const calc = brut - cot + ss, dn = net - calc;
         add({ id: "net", groupe: "Totaux", statut: Math.abs(dn) <= 0.05 ? "ok" : "verif",
           titre: Math.abs(dn) <= 0.05 ? `Net avant impôt juste (${fmtE(net)})` : `Net avant impôt : ${fmtE(dn)} d'écart avec le calcul`,
-          detail: `Brut ${fmtE(brut)} − cotisations salariales ${fmtE(cot)} = ${fmtE(calc)}.` });
+          detail: `Brut ${fmtE(brut)} − cotisations salariales ${fmtE(cot)}` + (sur.length ? ` ${ss < 0 ? "−" : "+"} ${fmtE(Math.abs(ss))} (${sur.map(l => l.libelle).join(", ")})` : "") + ` = ${fmtE(calc)}.` });
       }
     }
 
     /* 8. À savoir */
+    const lsur = deType("surnet");
+    if (lsur.length) add({ id: "surnet", groupe: "À savoir", statut: "info", titre: `${lsur.length} retenue(s) ou remboursement(s) sur le net`,
+      detail: lsur.map(l => `${l.libelle} : ${fmtE(val(l, "montant") || 0)}`).join(" · ") + ". Ces montants modifient le net payé, pas le salaire." });
     const lreg = deType("regul");
     if (lreg.length) add({ id: "regul", groupe: "À savoir", statut: "info", titre: `${lreg.length} ligne(s) de régularisation, rappel ou retenue`,
       detail: lreg.map(l => `${l.libelle || "Régularisation"} : ${fmtE(val(l, "montant") || 0)}`).join(" · ") + ". Demandez le détail à la gestion si le motif n'est pas clair." });

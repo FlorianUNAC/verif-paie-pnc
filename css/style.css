@@ -143,6 +143,7 @@ body:not(.mode-ep4) .seul-ep4{display:none!important}
 .tab-ep4 td{padding:7px 6px;border-bottom:1px solid #efe3e9;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 .tab-ep4 td:nth-child(-n+3){text-align:left}
 .tab-ep4 tr.rot td{background:var(--rose-clair);font-weight:700;color:var(--prune)}
+.tab-ep4 tr.autre td{color:#a99aa2;font-style:italic}
 .tab-ep4 .ok{color:var(--ok);font-weight:800}
 .tab-ep4 .ko{color:var(--verif);font-weight:800;cursor:help}
 .chiffres{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:14px}

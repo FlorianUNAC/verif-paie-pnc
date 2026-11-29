@@ -8,21 +8,22 @@
   function classer(libelle, nbNombres) {
     const L = " " + sansAccent(libelle).replace(/[^A-Z0-9%]+/g, " ") + " ";
     const t = re => re.test(L);
-    if (t(/ (CSG|CRDS|COTIS|RETRAITE|CRPN|PREVOY|MUTUEL|COMPLEMENTAIRE SANTE|FRAIS DE SANTE|CHOMAGE|VIEILLESSE|AGIRC|ARRCO|URSSAF|SECURITE SOCIALE|ASSURANCE|PLAFONNE|DEPLAFONNE|TRANCHE|REDUCTION GENERALE|EXONERATION)/)) return "cotisation";
+    if (t(/ (CSG|CRDS|COTIS|CRPN|PREVOY|MUTUEL|COMPLEMENTAIRE SANTE|FRAIS DE SANTE|CHOMAGE|VIEILLESSE|AGIRC|ARRCO|URSSAF|SECURITE SOCIALE|ASSURANCE|PLAFONNE|DEPLAFONNE|TRANCHE|REDUCTION GENERALE|EXONERATION|FAMILLE )/)) return "cotisation";
     if (t(/ (PRELEVEMENT A LA SOURCE|IMPOT SUR LE REVENU|PAS) /)) return "pas";
     if (t(/1ER MAI|1 ER MAI|PREMIER MAI/)) return "prime";
     if (t(/FORMATION SYNDICALE|CFESS|DELEGATION|MANDAT/)) return "autre";
-    if (t(/ GARANTIE/)) return "garantie";
+    if (t(/ (H S|HRES SUPP?|HEURES? SUP\w*) /)) return "hs";
+    if (t(/ (AV FORFAIT|AVANCE FORFAIT)/)) return "regul";
+    if (t(/ (GARANTI|MINI GARA)/)) return "garantie";
     if (t(/ (REGUL|REGULARISATION|RAPPEL|AVANCE|ACOMPTE|TROP PERCU|RETENUE)/)) return "regul";
-    if (t(/ (HEURES? SUP|H SUP|HRS SUP|HS )/)) return "hs";
     if (t(/ (FONCTION|PRIME CC|PRIME CCP|CHEF DE CABINE)/)) return "fonction";
-    if (t(/ (PV |PVEI|PRIMES? DE VOL|PRIME VOL|HEURES? CREDIT|MAJ\w* NUIT|NUIT|LONG\w* ETAPE|V\.?L\.?D|10 ?H)/)) return "pv";
+    if (t(/ (PV |PVEI|P VOL|PRIMES? DE VOL|PRIME VOL|HEURES? CREDIT|MAJ\w* NUIT|NUIT|LONG\w* ETAPE|VLD|10 ?H)/)) return "pv";
     if (t(/ (TRAITEMENT|TRT FIXE|SALAIRE DE BASE|FIXE)/)) return "fixe";
     if (t(/ (CONGE|SGMM|CP |INDEMNITE CP)/)) return "conges";
     if (t(/ (MALADIE|IJSS|IJ |ARRET|SUBROG|CARENCE|MATERNITE|ACCIDENT)/)) return "maladie";
     if (t(/ (REPAS|IR |INDEMN\w* REPAS)/)) return "ir";
     if (t(/ (IKV|IKS|TRANSPORT|NAVIGO|KILOMETR|MOBILITE|VOITURE)/)) return "transport";
-    if (t(/ (PUA|PFA|PRIME|NOEL|GRATIFICATION|INTERESSEMENT|PARTICIPATION)/)) return "prime";
+    if (t(/ (PUA|PFA|PRIME|NOEL|GRATIFICATION|INTERESSEMENT|PARTICIPATION|REPOS ADD)/)) return "prime";
     if (nbNombres >= 4) return "cotisation";
     return "autre";
   }

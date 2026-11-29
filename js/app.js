@@ -9,7 +9,8 @@
     garantie: "Garantie mensuelle (complément)", hs: "Heures supplémentaires", conges: "Congés (SGMM)", maladie: "Maladie / IJSS",
     ir: "Indemnités repas", transport: "Transport / voiture",
     prime: "Autre prime (PUA, PFA, 1er mai…)", regul: "Régularisation / rappel / avance", autre: "Autre gain",
-    nonsoumis: "Indemnité non soumise (hors brut)", cotisation: "Cotisation salariale", pas: "Impôt à la source"
+    nonsoumis: "Indemnité non soumise (hors brut)", cotisation: "Cotisation salariale", pas: "Impôt à la source",
+    surnet: "Retenue ou remboursement sur le net"
   };
   const LIB_DEFAUT = { fixe: "Traitement fixe", pv: "Primes de vol", hs: "Heures supplémentaires", fonction: "Prime de fonction", autre: "" };
   const CLE_PROFIL = "verifpaie:profil", CLE_MOIS = "verifpaie:mois";
@@ -64,7 +65,8 @@
       joursSol: ac.joursSol, demiJoursSol: ac.demiJoursSol, reserves: ac.reserves, elearning: ac.elearning,
       absences: { conges: ac.conges, maladie: ac.maladie, maladieLongue: ac.maladieLongue, at: ac.at, inaptitude: ac.inaptitude, sansSolde: ac.sansSolde },
       joursNonPayesFixe: ac.joursNonPayesFixe, hcvCC: pr.fonction === "HST" ? ac.hcvCC : 0,
-      rotations: ac.rotations, ep4: ac.mode === "ep4" ? ac.ep4 : null
+      rotations: ac.rotations, ep4: ac.mode === "ep4" ? ac.ep4 : null,
+      observations: etat.bulletin.observations || []
     };
   }
 
@@ -274,7 +276,7 @@
       rendreLignes(); sauver();
       const champs = $$("#lignes tr:last-child input"); (t === "autre" ? champs[0] : (t === "fixe" || t === "fonction" ? champs[3] : champs[1]))?.focus();
     }));
-    $("#vider").addEventListener("click", () => { if (etat.bulletin.lignes.length && !confirm("Supprimer toutes les lignes du tableau ?")) return; etat.bulletin.lignes = []; etat.bulletin.infos = {}; etat.bulletin.observations = []; rendreLignes(); sauver(); });
+    $("#vider").addEventListener("click", () => { if (etat.bulletin.lignes.length && !confirm("Supprimer toutes les lignes du tableau ?")) return; etat.bulletin.lignes = []; etat.bulletin.infos = {}; etat.bulletin.observations = []; etat.bulletin.meta = {}; etat.bulletin.sources = []; rendreLignes(); sauver(); });
 
     const depot = $("#depot"), fichier = $("#fichier");
     ["dragenter", "dragover"].forEach(ev => depot.addEventListener(ev, e => { e.preventDefault(); depot.classList.add("survol"); }));
@@ -293,12 +295,34 @@
   function fr(x) { return x === null || x === undefined || x === "" ? "" : (typeof x === "number" ? String(Math.round(x * 10000) / 10000).replace(".", ",") : String(x)); }
 
   function appliquerBulletin(b) {
-    const C = window.ImportPDF.classer;
-    etat.bulletin.lignes = b.lignes.map(l => ({ code: l.code || "", libelle: l.libelle, type: l.type || C(l.libelle, [l.nombre, l.taux, l.montant].filter(Boolean).length), nombre: l.nombre || "", taux: l.taux || "", montant: l.montant || "" }));
-    const t = b.totaux || {};
-    etat.bulletin.totaux = { brut: t.brut, cotisations: t.cotisations, netAvantImpot: t.netAvantImpot ?? t.netBulletin, netPaye: t.netPaye };
-    etat.bulletin.infos = b.infos || {}; etat.bulletin.observations = b.observations || []; etat.bulletin.meta = b.meta || {};
-    const pr = etat.profil, m = b.meta || {};
+    const C = window.ImportPDF.classer, B = etat.bulletin, m = b.meta || {}, t = b.totaux || {};
+    const nouvelles = b.lignes.map(l => ({ code: l.code || "", libelle: l.libelle, type: l.section === "autres" ? "surnet" : (l.type || C(l.libelle, [l.nombre, l.taux, l.montant].filter(Boolean).length)), nombre: l.nombre || "", taux: l.taux || "", montant: l.montant || "" }));
+    const signature = `${m.payeLe || ""}|${t.brut ?? ""}|${t.netAvantImpot ?? t.netBulletin ?? ""}`;
+    const sources = B.sources || [];
+    if (sources.some(x => x.signature === signature)) return "doublon";
+    const fusion = B.lignes.length && B.meta && B.meta.ymPaie && m.ymPaie === B.meta.ymPaie;
+    const add = (x, y) => (x === undefined || x === null || x === "") ? (y ?? "") : ((y === undefined || y === null || y === "") ? x : P(x) + P(y));
+    if (fusion) {
+      B.lignes = B.lignes.concat(nouvelles);
+      const tb = B.totaux || {};
+      B.totaux = { brut: add(tb.brut, t.brut), cotisations: add(tb.cotisations, t.cotisations), netAvantImpot: add(tb.netAvantImpot, t.netAvantImpot ?? t.netBulletin), netPaye: add(tb.netPaye, t.netPaye) };
+      const inf = B.infos || {};
+      for (const [k, v] of Object.entries(b.infos || {})) {
+        if (k === "decouchersParMois") { inf[k] = inf[k] || {}; for (const [mm, x] of Object.entries(v)) inf[k][mm] = (inf[k][mm] || 0) + x; }
+        else if (k === "decouchers") inf[k] = (inf[k] || 0) + v;
+        else if (inf[k] === undefined) inf[k] = v;
+      }
+      B.infos = inf;
+      B.observations = (B.observations || []).concat((b.observations || []).filter(o => !(B.observations || []).some(x => x.du === o.du && x.libelle === o.libelle)));
+      if (!m.complementaire) B.meta = { ...B.meta, ...m };
+      B.sources = sources.concat([{ signature, complementaire: !!m.complementaire }]);
+    } else {
+      B.lignes = nouvelles;
+      B.totaux = { brut: t.brut, cotisations: t.cotisations, netAvantImpot: t.netAvantImpot ?? t.netBulletin, netPaye: t.netPaye };
+      B.infos = b.infos || {}; B.observations = b.observations || []; B.meta = m;
+      B.sources = [{ signature, complementaire: !!m.complementaire }];
+    }
+    const pr = etat.profil;
     if (m.ymPaie) { pr.anneePaie = m.ymPaie.slice(0, 4); pr.moisPaie = m.ymPaie.slice(5); }
     const fixe = etat.bulletin.lignes.find(l => l.type === "fixe");
     if (fixe) { const tx = P(fixe.taux); pr.tf = Math.abs(tx - 30) < 0.001 && P(fixe.nombre) ? fixe.nombre : fixe.montant; }
@@ -309,6 +333,7 @@
     const pf = etat.bulletin.lignes.find(l => l.type === "fonction");
     if (pf) { pr.primeFonction = pf.montant; pr.primeManuelle = true; } else pr.primeManuelle = false;
     if (m.tauxActivite) { const ta = Number(m.tauxActivite); pr.tempsAlterne = ta >= 99 ? "" : ta > 82 ? "26" : ta > 72 ? "23" : "20"; }
+    return fusion ? "fusion" : "ok";
   }
 
   function appliquerEP4(e) {
@@ -329,8 +354,10 @@
           bilan.push(`<span style="color:var(--ok)"><b>EP4 de ${VP.ymLong(r.entete.ym || "")}</b> : ${r.decompte.filter(x => !x.sol).length} vol(s), ${r.activites.length} activité(s) sol, ${VP.fmtPV(r.totaux.totalPV || 0)} PV.</span>`);
         } else if (r.type === "bulletin") {
           if (!r.lignes.length) { bilan.push(`<span style="color:var(--verif)">${esc(f.name)} : aucune ligne de paie reconnue.</span>`); continue; }
-          appliquerBulletin(r);
-          bilan.push(`<span style="color:var(--ok)"><b>Bulletin${r.meta.ymPaie ? " de " + VP.ymLong(r.meta.ymPaie) : ""}</b> : ${r.lignes.length} lignes${r.infos.pvei ? `, PV à ${VP.fmtE(r.infos.pvei)}` : ""}.</span>` + (r.format !== "af" ? " Format non Air France : vérifiez la nature de chaque ligne." : ""));
+          const etatB = appliquerBulletin(r);
+          if (etatB === "doublon") { bilan.push(`<span style="color:var(--muet)">${esc(f.name)} : bulletin déjà importé.</span>`); continue; }
+          const genre = r.meta.complementaire ? "Bulletin complémentaire" : "Bulletin";
+          bilan.push(`<span style="color:var(--ok)"><b>${genre}${r.meta.ymPaie ? " de " + VP.ymLong(r.meta.ymPaie) : ""}</b> : ${r.lignes.length} lignes${r.infos.pvei ? `, PV à ${VP.fmtE(r.infos.pvei)}` : ""}${etatB === "fusion" ? ", ajouté au bulletin du même mois" : ""}.</span>` + (r.format !== "af" ? " Format non Air France : vérifiez la nature de chaque ligne." : ""));
         } else if (r.type === "scan") bilan.push(`<span style="color:var(--verif)">${esc(f.name)} : PDF image (scan ou photo), illisible. Utilisez le PDF d'origine.</span>`);
       } catch (e) { bilan.push(`<span style="color:var(--ecart)">${esc(f.name)} : lecture impossible (${esc(e.message || e)}).</span>`); }
     }
@@ -343,7 +370,7 @@
     const e = etat.activite.ep4, b = etat.bulletin, el = $("#docs-etat");
     const puce = (on, txt) => `<span class="doc ${on ? "ok" : ""}"><i>${on ? "✓" : "○"}</i>${txt}</span>`;
     if (el) el.innerHTML = puce(!!e, e ? `EP4 ${VP.ymLong(e.entete.ym || "")}` : "EP4") +
-      puce(b.lignes.length > 0, b.meta && b.meta.ymPaie ? `Bulletin ${VP.ymLong(b.meta.ymPaie)}` : (b.lignes.length ? "Bulletin" : "Bulletin de paie"));
+      puce(b.lignes.length > 0, b.meta && b.meta.ymPaie ? `Bulletin ${VP.ymLong(b.meta.ymPaie)}${(b.sources || []).length > 1 ? " + complémentaire" : ""}` : (b.lignes.length ? "Bulletin" : "Bulletin de paie"));
   }
 
   /* ---------- Vue EP4 ---------- */
@@ -366,15 +393,22 @@
     const H = VP.fmtH, PV = VP.fmtPV;
     const ligne = x => {
       const ko = x.ecarts.length, titre = ko ? x.ecarts.map(k => `${k.champ} : ${H(k.calcule)} recalculé, ${H(k.ep4)} sur l'EP4`).join(" ; ") : "Identique à l'EP4";
-      return `<tr><td>${esc(x.date)}</td><td>${esc(x.vol)}${x.mep ? " (MEP)" : ""}</td><td>${esc(x.dep || "")}-${esc(x.arr || "")}</td><td>${esc(x.avion || "")}</td>
-        <td>${H(x.reel)}</td><td>${H(x.vref)}</td><td>${x.tsv ? H(x.tsv) : ""}</td><td>${x.nuit ? H(x.nuit) : ""}</td><td>${H(x.hv100r)}</td>
+      const val = v => v === null || v === undefined ? "" : H(v);
+      if (x.autreMois) {
+        const memeMois = (e.entete.ym || "") === `20${String(x.date).slice(6, 8)}-${String(x.date).slice(3, 5)}`;
+        return `<tr class="autre"><td>${esc(x.date)}</td><td>${esc(x.vol)}</td><td>${esc((x.dep || "").replace("XXX", "minuit"))}-${esc((x.arr || "").replace("XXX", "minuit"))}</td><td colspan="9">${memeMois ? "vol entier, compté en deux parties" : "compté sur l'autre EP4"}</td></tr>`;
+      }
+      return `<tr><td>${esc(x.date)}</td><td>${esc(x.vol)}${x.mep ? " (MEP)" : ""}</td><td>${esc((x.dep || "").replace("XXX", "minuit"))}-${esc((x.arr || "").replace("XXX", "minuit"))}</td><td>${esc(x.avion || "")}</td>
+        <td>${val(x.reel)}</td><td>${val(x.vref)}</td><td>${x.tsv ? H(x.tsv) : ""}</td><td>${x.nuit ? H(x.nuit) : ""}</td><td>${val(x.hv100r)}</td>
         <td>${x.pvNuit ? PV(x.pvNuit) : ""}</td><td>${x.pvVld ? PV(x.pvVld) : ""}</td><td class="${ko ? "ko" : "ok"}" title="${esc(titre)}">${ko ? "⚠" : "✓"}</td></tr>`;
     };
-    let corps = "", i = 0;
-    for (const r of (R ? R.rotations : [])) {
-      while (i < R.lignes.length) { const x = R.lignes[i++]; corps += ligne(x); if (x.h2r !== undefined) break; }
-      corps += `<tr class="rot"><td colspan="8">Rotation ${esc(r.trajet)}${r.hca ? ` · temps d'absence ${H(r.hca)} HC` : ""}</td><td>${H(r.h2r)}</td><td colspan="2">EP4 : ${r.h2rEP4 !== null && r.h2rEP4 !== undefined ? H(r.h2rEP4) : "—"}</td><td class="${r.ok ? "ok" : "ko"}">${r.ok ? "✓" : "⚠"}</td></tr>`;
-    }
+    let corps = "";
+    (R ? R.rotations : []).forEach((r, k) => {
+      R.lignes.filter(x => x.rot === k).forEach(x => corps += ligne(x));
+      corps += r.cheval
+        ? `<tr class="rot"><td colspan="8">Rotation ${esc(r.trajet)} · à cheval sur deux mois</td><td></td><td colspan="2">EP4 : ${r.h2rEP4 !== null && r.h2rEP4 !== undefined ? H(r.h2rEP4) : "—"} pour ce mois</td><td class="${r.ok ? "ok" : "ko"}">${r.ok ? "✓" : "⚠"}</td></tr>`
+        : `<tr class="rot"><td colspan="8">Rotation ${esc(r.trajet)}${r.hca ? ` · temps d'absence ${H(r.hca)} HC` : ""}</td><td>${H(r.h2r)}</td><td colspan="2">EP4 : ${r.h2rEP4 !== null && r.h2rEP4 !== undefined ? H(r.h2rEP4) : "—"}</td><td class="${r.ok ? "ok" : "ko"}">${r.ok ? "✓" : "⚠"}</td></tr>`;
+    });
     const act = (e.activites || []).map(a => `${esc(a.debut.split("|")[0].trim())}/${(e.entete.ym || "").slice(5)} ${esc(a.type)} ${esc(a.code)}`).join(" · ");
     const c = (lib, v) => `<div class="chiffre"><span>${lib}</span><b>${v}</b></div>`;
     const tot = t.total || {}, vol = t.vol || {};
@@ -481,7 +515,7 @@ Cordialement,
   $("#nouveau").addEventListener("click", () => {
     if (!confirm("Effacer l'activité et le bulletin saisis pour contrôler un autre mois ? Votre profil est conservé.")) return;
     etat.activite = { mode: etat.activite.mode, maladieLongue: false, rotations: [], ep4: null };
-    etat.bulletin = { lignes: [], totaux: {}, infos: {}, observations: [], meta: {} };
+    etat.bulletin = { lignes: [], totaux: {}, infos: {}, observations: [], meta: {}, sources: [] };
     $("#msg-import").innerHTML = ""; $("#msg-auto").innerHTML = "";
     initialiserValeurs(); aller(1);
   });
