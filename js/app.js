@@ -404,7 +404,7 @@
     const box = $("#mode-ep4"), e = etat.activite.ep4;
     if (etat.activite.mode !== "ep4") { box.innerHTML = ""; return; }
     if (!e) {
-      box.innerHTML = `<label class="depot" id="depot-ep4"><img src="img/calendrier.png" alt=""><span><b>Déposer mon EP4</b><small>PDF « EP4/EP5 » du mois d'activité · lu sur votre appareil</small></span><input type="file" id="fichier-ep4" accept="application/pdf,.pdf" hidden></label><div class="msg-import" id="msg-ep4"></div>`;
+      box.innerHTML = `<label class="depot" id="depot-ep4"><img src="img/calendrier.svg" alt=""><span><b>Déposer mon EP4</b><small>PDF « EP4/EP5 » du mois d'activité · lu sur votre appareil</small></span><input type="file" id="fichier-ep4" accept="application/pdf,.pdf" hidden></label><div class="msg-import" id="msg-ep4"></div>`;
       brancherDepot($("#depot-ep4"), $("#fichier-ep4"), "#msg-ep4");
       return;
     }
@@ -477,7 +477,7 @@
     const nbE = v.resultats.filter(r => r.statut === "ecart").length, nbV = v.resultats.filter(r => r.statut === "verif").length;
     const genre = nbE ? "regul" : (nbV ? "precisions" : "conforme");
     const bd = $("#bloc-doc"); bd.classList.toggle("conforme", genre === "conforme"); bd.classList.toggle("ecart", genre !== "conforme");
-    $("#doc-picto").src = genre === "conforme" ? "img/pieces.png" : "img/reclamation.png";
+    $("#doc-picto").src = genre === "conforme" ? "img/pieces.svg" : "img/reclamation.svg";
     $("#doc-titre").textContent = genre === "conforme" ? "Rapport de conformité" : genre === "regul" ? "Demande de régularisation" : "Demande de précisions";
     $("#doc-aide").innerHTML = genre === "conforme"
       ? "Votre bulletin est conforme. Téléchargez le rapport de contrôle pour vos archives : il liste chaque contrôle et, avec l'EP4, le recalcul vol par vol."

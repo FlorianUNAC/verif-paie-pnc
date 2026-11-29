@@ -28,7 +28,7 @@ img{max-width:100%}
 .hero h1.logotype img{height:30px;width:auto;display:block}
 .impression h1.logotype img{height:18pt;width:auto;display:block}
 .hero p{margin:6px 0 0;opacity:.85;font-size:15px}
-.hero .picto{margin-left:auto;width:132px;flex:none;filter:drop-shadow(0 10px 18px rgba(0,0,0,.25))}
+.hero .picto{margin-left:auto;width:168px;flex:none;filter:drop-shadow(0 8px 14px rgba(0,0,0,.22))}
 .badge{display:inline-flex;align-items:center;gap:7px;margin-top:12px;padding:6px 12px;border-radius:99px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.28);font-size:12.5px;font-weight:700;letter-spacing:.02em}
 .badge svg{width:14px;height:14px}
 
@@ -158,7 +158,7 @@ body:not(.mode-ep4) .seul-ep4{display:none!important}
 /* Bulletin */
 .depot{border:2px dashed #d9bfcc;border-radius:14px;padding:22px;text-align:center;cursor:pointer;background:var(--rose-clair);transition:background .15s,border-color .15s;display:flex;align-items:center;gap:16px;justify-content:center;flex-wrap:wrap}
 .depot:hover,.depot.survol{border-color:var(--rose);background:#f3dde7}
-.depot img{width:64px}
+.depot img{width:84px}
 .depot b{display:block;color:var(--prune);font-size:15px}
 .depot small{color:var(--muet)}
 .msg-import{margin-top:10px;font-size:13.5px}

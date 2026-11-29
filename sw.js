@@ -1,9 +1,9 @@
 /* Vérif'Paie PNC · fonctionnement hors connexion (réseau d'abord, copie locale en secours) */
-const CACHE = "verifpaie-v7";
+const CACHE = "verifpaie-v8";
 const FICHIERS = ["./", "index.html", "css/style.css", "js/calc.js", "js/import-pdf.js", "js/import-af.js", "js/rapport-pdf.js", "js/app.js", "vendor/jspdf.umd.min.js", "vendor/jspdf.plugin.autotable.min.js",
   "vendor/pdf.min.js", "vendor/pdf.worker.min.js", "polices/x1.woff2", "polices/x2.woff2",
   "polices/x-complement-regular.woff2", "polices/x-complement-bold.woff2", "img/logo-unac-blanc.png",
-  "img/logo-unac-couleur.png", "img/fond.jpg", "img/pieces.png", "img/reclamation.png", "img/factures.png",
+  "img/logo-unac-couleur.png", "img/fond.jpg", "img/pieces.svg", "img/reclamation.svg", "img/factures.svg",
   "icons/favicon.png", "icons/icon-192.png", "manifest.webmanifest"];
 
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FICHIERS)).then(() => self.skipWaiting())); });
