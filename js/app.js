@@ -7,7 +7,7 @@
   const TYPES = {
     fixe: "Traitement fixe", fonction: "Prime de fonction CC/CCP", pv: "Primes de vol (PV, nuit, garantie…)",
     garantie: "Garantie mensuelle (complément)", hs: "Heures supplémentaires", conges: "Congés (SGMM)", maladie: "Maladie / IJSS",
-    ir: "Indemnités repas", transport: "Transport / voiture",
+    ir: "Indemnités repas", transport: "Transport / voiture", delegation: "Délégation (prime journée FRP/MRP)",
     prime: "Autre prime (PUA, PFA, 1er mai…)", regul: "Régularisation / rappel / avance", autre: "Autre gain",
     nonsoumis: "Indemnité non soumise (hors brut)", cotisation: "Cotisation salariale", pas: "Impôt à la source",
     surnet: "Retenue ou remboursement sur le net"
@@ -449,7 +449,7 @@
       <div class="tuile ecart"><b>${s.ecarts}</b><span>écart(s)</span></div>
       <div class="tuile verif"><b>${s.verif}</b><span>à vérifier</span></div>`;
 
-    const ordre = ["Primes de vol", "Heures supplémentaires", "Concordance EP4 ↔ bulletin", "Contrôle de l'EP4", "Éléments fixes", "Absences", "Calcul des lignes", "Totaux", "À savoir"];
+    const ordre = ["Primes de vol", "Heures supplémentaires", "Concordance EP4 ↔ bulletin", "Immobilisations sol et délégation", "Contrôle de l'EP4", "Éléments fixes", "Absences", "Calcul des lignes", "Totaux", "À savoir"];
     const groupes = ordre.map(g => [g, v.resultats.filter(r => r.groupe === g)]).filter(([, l]) => l.length);
     $("#resultats").innerHTML = groupes.length ? groupes.map(([g, l]) => `<div class="groupe-res">${g}</div>` + l.map(r => `
       <div class="res ${r.statut}"><span class="ic">${ICONES[r.statut]}</span>

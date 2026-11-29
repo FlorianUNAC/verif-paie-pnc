@@ -21,6 +21,11 @@
     maj10: [[10, 11, 0.25], [11, 12, 0.5], [12, 13, 1], [13, 99, 2]],
     maj10PV: 0.7,
     primeHoraireCCdeclenche: 20,
+    delegation: {                                        // accord local droit syndical Exploitation aérienne 2023-2027 (13/06/2023)
+      hcJour: 4, hcDemiJour: 2, seuilGarantie: 3,          // 4 HC rémunérées par jour de déprogrammation ; garantie à partir de 3 jours
+      primeJour: [["2023-03", 43.07], ["2026-03", 44.59], ["2026-04", 45.04]]  // prime uniforme par jour (moitié par demi-journée), revalorisée avec les AG
+    },
+    tauxKm: 0.3837,                                      // barème kilométrique domicile - base appliqué par Air France
     primesFonction: {                                    // montants mensuels bruts au 1er octobre 2026
       CC: { MC: { HC: 262.26, C1: 242.26, C2: 222.26 }, LC: { HC: 161.14, C1: 141.14, C2: 121.14 } },
       CCP: { HC: 597.32, C1: 491.13, C2: 345.11 }
@@ -311,6 +316,9 @@
     const d = docs || {};
     const ep4 = A.ep4 ? p.ep4 : null, T4 = ep4 ? (ep4.totaux || {}) : {};
     const infos = d.infos || {};
+    const sansAccL = l => sansAcc(l && l.libelle);
+    const repEP4 = (T4.rep || {}), repHC = repEP4.hcr || repEP4.hc || 0;
+    const jDeleg = repHC ? arr(repHC / REGLES.delegation.hcJour, 2) : 0;
 
     /* 1. Calcul de chaque ligne */
     const lignesCalc = [];
@@ -366,7 +374,8 @@
         add({ id: "mg", groupe: "Primes de vol", statut: ok ? "ok" : "verif", impact: 0, attendu: `au moins ${fmtE(Math.max(mgE, A.pvActivite * A.pvei))}`, paye: fmtE(totalPaye),
           titre: ok ? `Garantie mensuelle appliquée : complément de ${fmtE(garE)}` : `Garantie mensuelle inférieure de ${fmtE(Math.max(mgE, A.pvActivite * A.pvei) - totalPaye)} au minimum calculé`,
           detail: `Primes de vol garanties par Air France : ${fmtE(garTotal || totalPaye)} (PV payées ${fmtE(payeE)} + complément ${fmtE(garE)}) · minimum selon l'accord : ${fmtPV(A.mg)} PV × ${fmtE(A.pvei)} = ${fmtE(mgE)} (${A.presence} trentièmes de présence${A.jSansCertif ? `, dont ${A.jSansCertif} j de maladie sans certificat déduits` : ""}).` +
-            (ok && garTotal > mgE + 1 ? " Le montant garanti par Air France est supérieur à ce minimum : rien à réclamer." : (ok ? "" : " Demandez le détail du calcul de la garantie à la gestion PNC.")) });
+            (ok && garTotal > mgE + 1 ? " Le montant garanti par Air France est supérieur à ce minimum : rien à réclamer." : (ok ? "" : " Demandez le détail du calcul de la garantie à la gestion PNC.")) +
+            (jDeleg >= REGLES.delegation.seuilGarantie ? ` Avec ${fmtN(jDeleg)} jours de délégation, c'est la garantie de rémunération des représentants qui s'applique (voir « Immobilisations sol et délégation »).` : "") });
       } else if (A.garantieAppliquee && lpv.length) {
         const manque = mgE - totalPaye;
         if (manque > 0.5) add({ id: "mg", groupe: "Primes de vol", statut: "ecart", impact: eur(manque), titre: "Minimum garanti non appliqué", attendu: `${fmtPV(A.mg)} PV = ${fmtE(mgE)}`, paye: fmtE(totalPaye),
@@ -452,7 +461,7 @@
           titre: ok ? `Indemnités repas conformes (${fmtE(ae + an)})` : (okTotal ? "Indemnités repas : bon total, répartition exonéré / non exonéré différente" : `Indemnités repas : ${fmtE(ae + an - se - sn)} d'écart avec l'EP4`),
           detail: `EP4 : ${fmtE(ae)} exonérés + ${fmtE(an)} non exonérés · bulletin : ${fmtE(se)} + ${fmtE(sn)}.` + (doubles.length ? ` Indemnités doublées de fin d'année en plus : ${fmtE(somme(doubles, "montant"))}.` : "") });
       }
-      // Indemnité transport exonérée : trajets liés aux vols (les journées sol de l'EP4 sont indemnisées à part)
+      // Indemnité transport exonérée : trajets liés aux vols (journées sol et délégation contrôlées plus bas)
       const ltr = deType("transport").filter(l => /TRANSPORT/.test(sansAcc(l.libelle)) && /EXO/.test(sansAcc(l.libelle)) && duMois(l));
       const fl = (ep4.frais && ep4.frais.lignes) || [];
       const kmVols = fl.filter(x => /^\d{3,5}$/.test(x.ligne)).reduce((s, x) => s + (x.km || 0), 0), kmSol = fl.filter(x => !/^\d{3,5}$/.test(x.ligne)).reduce((s, x) => s + (x.km || 0), 0);
@@ -461,13 +470,124 @@
         const tx = ltr.length ? val(ltr[0], "taux") || 0 : 0;
         add({ id: "km", groupe: C, statut: ok ? "ok" : "ecart", impact: ok ? 0 : eur((kmVols - km) * tx), attendu: `${fmtH(kmVols)} km`, paye: `${fmtH(km)} km`,
           titre: ok ? `Indemnité transport : ${fmtH(km)} km retrouvés` : `Indemnité transport : ${fmtH(km)} km payés pour ${fmtH(kmVols)} km de trajets liés aux vols`,
-          detail: `Trajets liés aux vols sur l'EP4 : ${fmtH(kmVols)} km` + (kmSol ? ` (plus ${fmtH(kmSol)} km pour les journées sol, indemnisés à part)` : "") + "." });
+          detail: `Trajets liés aux vols sur l'EP4 : ${fmtH(kmVols)} km` + (kmSol ? ` (les ${fmtN(kmSol)} km des journées sol sont contrôlés dans « Immobilisations sol et délégation »)` : "") + "." });
       }
       const decB = infos.decouchersParMois && ymEP4 && infos.decouchersParMois[ymEP4] !== undefined ? infos.decouchersParMois[ymEP4] : (infos.decouchers || 0);
       if (F.mtDec || decB) {
         const ok = Math.abs((F.mtDec || 0) - decB) <= 0.02;
         add({ id: "dec", groupe: C, statut: ok ? "ok" : "verif", attendu: fmtE(F.mtDec || 0), paye: fmtE(decB), titre: ok ? `Découchers identiques (${fmtE(F.mtDec || 0)})` : "Montant des découchers différent",
           detail: `EP4 : ${fmtE(F.mtDec || 0)} · bulletin : ${fmtE(decB)}.` });
+      }
+
+      /* Immobilisations sol et délégation */
+      const D = "Immobilisations sol et délégation", RD = REGLES.delegation;
+      const heure = x => { const m = String(x || "").match(/(\d\d)\s*\|\s*(\d\d):(\d\d)/); return m ? { j: m[1], h: +m[2] + m[3] / 60 } : null; };
+      const jj = dt => String(dt || "").slice(0, 5);
+      // Journées sol de l'EP4 : 4 HC par journée, 2 par demi-journée, × coefficient
+      const rowsSol = (ep4.decompte || []).filter(r => r.sol && r.vol === "Tsol");
+      if (rowsSol.length) {
+        const acts = ep4.activites || [];
+        const pbs = [], desc = [];
+        let hcSol = 0;
+        for (const r of rowsSol) {
+          const a = acts.find(x => x.type === r.type && x.code === r.sab && heure(x.debut) && heure(x.debut).j === String(r.date).slice(0, 2));
+          const d0 = a && heure(a.debut), d1 = a && heure(a.fin);
+          const duree = d0 && d1 && d0.j === d1.j ? d1.h - d0.h : null;
+          const plage = d0 && d1 ? ` ${String(a.debut).split("|")[1].trim()}–${String(a.fin).split("|")[1].trim()}` : "";
+          const hc = r.h2r ?? r.h2;
+          if (hc === null || hc === undefined) { desc.push(`${jj(r.date)} ${r.type} ${r.sab}${plage} : sans HC`); continue; }
+          hcSol += hc;
+          const att = duree === null ? null : (duree > 5 ? REGLES.hcJourSol : REGLES.hcDemiJourSol);
+          const pvAtt = arr(hc * A.coef, 2);
+          if (att !== null && Math.abs(hc - att) > 0.01) pbs.push(`${jj(r.date)} ${r.type} ${r.sab} : ${fmtN(hc)} HC pour ${fmtN(duree)} h d'activité (attendu ${fmtN(att)} HC)`);
+          if (r.pvVol !== null && r.pvVol !== undefined && Math.abs(r.pvVol - pvAtt) > 0.02) pbs.push(`${jj(r.date)} ${r.type} ${r.sab} : ${fmtPV(r.pvVol)} PV pour ${fmtN(hc)} HC (attendu ${fmtPV(pvAtt)})`);
+          desc.push(`${jj(r.date)} ${r.type} ${r.sab}${plage} : ${fmtN(hc)} HC (${fmtPV(r.pvVol ?? pvAtt)} PV)`);
+        }
+        const T = T4.sol || {};
+        if (T.hcr !== undefined && T.hcr !== null && Math.abs(T.hcr - hcSol) > 0.01) pbs.push(`total sol de l'EP4 : ${fmtN(T.hcr)} HC pour ${fmtN(hcSol)} HC détaillées`);
+        const sans = desc.filter(x => / sans HC$/.test(x)).length;
+        const cred = rowsSol.length - sans;
+        add({ id: "sol", groupe: D, statut: pbs.length ? "verif" : (cred ? "ok" : "info"), impact: 0,
+          titre: pbs.length ? `Immobilisations sol : ${pbs.length} point(s) à vérifier` : (cred ? `${cred} immobilisation(s) sol créditée(s) : ${fmtN(hcSol)} HC` : `${sans} activité(s) sol sans heures créditées`),
+          detail: (pbs.length ? pbs.join(" · ") + " — " : "") + desc.join(" · ") + `. Règle : 4 HC par journée, 2 par demi-journée, × ${fmtC(A.coef)} PV.` +
+            (sans ? " Les activités sans heures créditées sont signalées pour mémoire : si l'une d'elles devait l'être, rapprochez-la de votre planning." : "") });
+      }
+      // Jours de délégation (déprogrammation) : ligne « Rep » de l'EP4
+      const lfrp = deType("delegation").filter(duMois);
+      const qFrp = somme(lfrp, "nombre");
+      if (repHC) {
+        const pvAtt = arr(repHC * A.coef, 2), okPV = Math.abs((repEP4.pv || 0) - pvAtt) <= 0.02, okDemi = Math.abs(repHC / RD.hcDemiJour - Math.round(repHC / RD.hcDemiJour)) < 0.01;
+        add({ id: "deleg", groupe: D, statut: okPV && okDemi ? "ok" : "ecart", impact: 0,
+          attendu: `${fmtN(repHC)} HC × ${fmtC(A.coef)} = ${fmtPV(pvAtt)} PV`, paye: `${fmtPV(repEP4.pv || 0)} PV`,
+          titre: okPV ? `${fmtN(jDeleg)} jour(s) de délégation : ${fmtN(repHC)} HC, ${fmtPV(repEP4.pv || 0)} PV` : `Jours de délégation : ${fmtPV(repEP4.pv || 0)} PV sur l'EP4 au lieu de ${fmtPV(pvAtt)}`,
+          detail: `Chaque jour de déprogrammation est valorisé à 4 HC rémunérées (2 par demi-journée), soit ${fmtPV(RD.hcJour * A.coef)} PV par jour au coefficient ${fmtC(A.coef)}. EP4 (ligne « Rep ») : ${fmtN(repHC)} HC, ${fmtPV(repEP4.pv || 0)} PV.` +
+            (okDemi ? "" : " Le nombre d'heures ne correspond pas à un nombre entier de demi-journées.") + (okPV ? "" : " Le manque à gagner éventuel est chiffré dans « Primes de vol ».") });
+      }
+      // Prime journée (FRP / MRP)
+      if (repHC || lfrp.length) {
+        const tx = lfrp.length ? val(lfrp[0], "taux") : null;
+        const ymA = ymEP4 || p.ymActivite || "";
+        const txRef = RD.primeJour.filter(([d]) => d <= ymA).pop();
+        const txE = tx || (txRef ? txRef[1] : 0);
+        const detail = `Prime uniforme par jour de déprogrammation (moitié pour une demi-journée) : 43,07 € au 1er mars 2023, revalorisée avec les augmentations générales` +
+          (tx ? ` ; appliquée : ${fmtE(tx)} par jour` : "") + `. Jours d'après l'EP4 : ${fmtN(jDeleg)} (${fmtN(repHC)} HC ÷ 4).`;
+        if (!lfrp.length) add({ id: "frp", groupe: D, statut: "ecart", impact: eur(jDeleg * txE), estime: true, attendu: `${fmtN(jDeleg)} j × ${fmtE(txE)}`, paye: "aucune ligne",
+          titre: "Prime journée de délégation absente du bulletin", detail });
+        else if (Math.abs(qFrp - jDeleg) <= 0.01) add({ id: "frp", groupe: D, statut: "ok", attendu: `${fmtN(jDeleg)} j`, paye: `${fmtN(qFrp)} j`,
+          titre: `Prime journée de délégation : ${fmtN(qFrp)} j × ${fmtE(tx || 0)}`, detail });
+        else if (qFrp < jDeleg) add({ id: "frp", groupe: D, statut: "ecart", impact: eur((jDeleg - qFrp) * txE), attendu: `${fmtN(jDeleg)} j`, paye: `${fmtN(qFrp)} j`,
+          titre: `Prime journée de délégation : ${fmtN(qFrp)} j payé(s) pour ${fmtN(jDeleg)} j sur l'EP4`, detail });
+        else add({ id: "frp", groupe: D, statut: "verif", attendu: `${fmtN(jDeleg)} j`, paye: `${fmtN(qFrp)} j`,
+          titre: `Prime journée de délégation : ${fmtN(qFrp - jDeleg)} j payé(s) au-delà de l'EP4`, detail });
+      }
+      // Indemnité kilométrique des journées sol et de délégation (hors trajets liés aux vols)
+      const ltrSol = deType("transport").filter(l => duMois(l) && !/EXO/.test(sansAccL(l)));
+      const kmLignesSol = fl.filter(x => !/^\d{3,5}$/.test(x.ligne) && x.km > 0);
+      const mode = arr0 => { const c = {}; arr0.forEach(x => { c[x] = (c[x] || 0) + 1; }); const e = Object.entries(c).sort((a, b) => b[1] - a[1])[0]; return e ? +e[0] : null; };
+      const kmVol = mode(fl.filter(x => /^\d{3,5}$/.test(x.ligne) && x.km > 0).map(x => x.km));
+      const kmJour = mode(kmLignesSol.map(x => x.km)) || (kmVol ? 2 * kmVol : null);
+      if (kmSol || jDeleg || ltrSol.length) {
+        const nbTrajets = Math.ceil(jDeleg - 1e-9), kmDeleg = jDeleg && kmJour ? nbTrajets * kmJour : 0;
+        const attKm = kmSol + kmDeleg, km = somme(ltrSol, "nombre");
+        const tx = (ltrSol.length && val(ltrSol[0], "taux")) || (ltr.length && val(ltr[0], "taux")) || REGLES.tauxKm;
+        const incertain = (jDeleg && !kmJour) || Math.abs(jDeleg - nbTrajets) > 0.01;
+        const part = [];
+        if (kmLignesSol.length) part.push(`Journées sol avec trajet sur l'EP4 : ${kmLignesSol.map(x => `${x.ligne} ${fmtN(x.km)} km`).join(", ")}`);
+        if (jDeleg) part.push(kmJour ? `${part.length ? "délégation" : "Délégation"} : ${fmtN(nbTrajets)} aller-retour × ${fmtN(kmJour)} km` : `${part.length ? "délégation" : "Délégation"} : ${fmtN(jDeleg)} j (distance domicile–base inconnue)`);
+        const detail = (part.length ? part.join(" · ") + " · " : "") + `Bulletin : ${ltrSol.length ? ltrSol.map(l => `${l.libelle} ${fmtN(val(l, "nombre") || 0)} km`).join(", ") : "aucune ligne"} (× ${String(tx).replace(".", ",")} €/km).` +
+          (jDeleg ? " Les trajets en véhicule personnel des journées de déprogrammation sont indemnisés au barème domicile–lieu de travail." : "");
+        const diff = arr(km - attKm, 2);
+        if (Math.abs(diff) <= 0.01) add({ id: "kmsol", groupe: D, statut: "ok", attendu: `${fmtN(attKm)} km`, paye: `${fmtN(km)} km`,
+          titre: `Indemnité kilométrique sol et délégation : ${fmtN(km)} km retrouvés`, detail });
+        else if (diff < 0) add({ id: "kmsol", groupe: D, statut: incertain ? "verif" : "ecart", impact: incertain ? 0 : eur(-diff * tx), attendu: `${fmtN(attKm)} km`, paye: `${fmtN(km)} km`,
+          titre: `Indemnité kilométrique sol et délégation : ${fmtN(-diff)} km non payés`, detail });
+        else add({ id: "kmsol", groupe: D, statut: "verif", impact: 0, attendu: `${fmtN(attKm)} km`, paye: `${fmtN(km)} km`,
+          titre: `Indemnité kilométrique sol et délégation : ${fmtN(diff)} km payés en plus de l'EP4 (en votre faveur)`,
+          detail: detail + " Écart en votre faveur : il peut correspondre à un trajet non détaillé sur l'EP4 (réunion, demi-journée)." });
+      }
+      // Garantie de rémunération des représentants (à partir de 3 jours de déprogrammation)
+      if (jDeleg >= RD.seuilGarantie) {
+        const lgm = lgar.filter(duMois);
+        const pvE = somme(lpv.filter(duMois), "montant");
+        if (lgm.length) {
+          const g = lgm[0], q = val(g, "nombre") || 0, cpl = somme(lgm, "montant");
+          add({ id: "garrep", groupe: D, statut: "ok", paye: fmtE(cpl),
+            titre: `Garantie de rémunération des représentants appliquée : complément de ${fmtE(cpl)}`,
+            detail: `${fmtN(jDeleg)} jours de déprogrammation (garantie à partir de 3 par mois en cas de sous-activité vol liée au mandat) : Air France garantit ${fmtE(q)} (primes de vol payées ${fmtE(pvE)} + complément ${fmtE(cpl)}). La référence est la rémunération moyenne des PNC à 100 % de même emploi, unité de vol et base ; elle ne figure pas sur le bulletin.` });
+        } else add({ id: "garrep", groupe: D, statut: "verif", impact: 0, attendu: "garantie ou PV au-dessus de la moyenne de référence", paye: `PV ${fmtE(pvE)}, aucune garantie`,
+          titre: `${fmtN(jDeleg)} jours de délégation sans garantie de rémunération`,
+          detail: `À partir de 3 jours de déprogrammation dans le mois, une garantie mensuelle de rémunération s'applique en cas de sous-activité vol liée au mandat, en référence à la rémunération moyenne des PNC à 100 % de même emploi, unité de vol et base. Aucune ligne de garantie ce mois : c'est normal si vos primes de vol (${fmtE(pvE)}) dépassent cette moyenne. Demandez-la à la gestion PNC pour le confirmer.` });
+      }
+      // Congé de formation économique, sociale et syndicale
+      const lcf = L.filter(l => /FORMATION SYNDICALE|CFESS/.test(sansAccL(l)));
+      if (lcf.length) {
+        const net = somme(lcf, "montant"), neutralise = Math.abs(net) <= 0.01 && lcf.some(l => (val(l, "montant") || 0) < 0);
+        const sys = (ep4.activites || []).filter(a => a.code === "SYS");
+        add({ id: "cfess", groupe: D, statut: neutralise ? "verif" : "ok", impact: 0, paye: fmtE(net),
+          titre: neutralise ? "Congé de formation syndicale : maintien de salaire annulé par une retenue du même montant" : `Congé de formation syndicale : ${fmtE(net)} versés`,
+          detail: `Le congé de formation économique, sociale et syndicale ouvre droit au maintien total de la rémunération par l'employeur. Bulletin : ${lcf.map(l => `${l.libelle} ${fmtE(val(l, "montant") || 0)}`).join(" · ")}.` +
+            (sys.length ? ` EP4 : ${sys.length} jour(s) MIM SYS (${sys.map(a => String(a.debut).slice(0, 2)).join(", ")}) sans heures créditées.` : "") +
+            (neutralise ? " Demandez à la gestion PNC comment ces jours sont rémunérés (traitement fixe, primes de vol, garantie)." : "") });
       }
     }
 
@@ -551,6 +671,9 @@
       recalc: "AC PNC 2023-2028, chap. B, art. 4.2 à 4.6", tot4: "EP4 : feuille de décompte", seuil4: "AC PNC 2023-2028, chap. B, art. 4.7", mois: "AC PNC 2023-2028, chap. B, art. 1.2",
       pv4: "EP4 : feuille de décompte", hcm1: "EP4 : feuille de décompte", ir: "EP4 : frais de déplacement", km: "EP4 : frais de déplacement", dec: "EP4 : frais de déplacement",
       tf: "AC PNC 2023-2028, chap. B, art. 2", fonction: "AC PNC, chap. B, art. 5.2.3 et 5.2.5 (accord du 14/08/2026)", ccdecl: "AC PNC 2023-2028, chap. B, art. 5.2",
+      sol: "AC PNC 2023-2028, chap. B : activités sol ; EP4 : feuille de décompte", deleg: "Accord droit syndical Exploitation aérienne 2023-2027 : 1 jour de déprogrammation = 4 HC rémunérées",
+      frp: "Accord droit syndical Exploitation aérienne 2023-2027 : prime uniforme par jour de déprogrammation", kmsol: "Accord droit syndical Exploitation aérienne 2023-2027 (trajets en véhicule personnel) ; EP4 : frais de déplacement",
+      garrep: "Accord droit syndical Exploitation aérienne 2023-2027 : garantie mensuelle de rémunération", cfess: "Code du travail, art. L2145-6",
       conges: "AC PNC 2023-2028, chap. B, art. 5.7", maladie: "AC PNC 2023-2028, chap. C, art. 2.1", brut: "Bulletin de paie", net: "Bulletin de paie" };
     res.forEach(r => { if (!r.ref && REFS[r.id]) r.ref = REFS[r.id]; });
     const ecarts = res.filter(r => r.statut === "ecart");
@@ -568,8 +691,10 @@
 
   /* Formats */
   const nf2 = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const nfN = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 });
   const nfC = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 3 });
   function fmtE(x) { return nf2.format(arr(x, 2)).replace(/ /g, " ") + " €"; }
+  function fmtN(x) { return nfN.format(arr(x, 2)).replace(/ /g, " "); }
   function fmtPV(x) { return nf2.format(arr(x, 2)); }
   function fmtC(x) { return nfC.format(x); }
   function fmtH(x) { return nf2.format(arr(x, 2)); }

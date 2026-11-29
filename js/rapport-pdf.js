@@ -9,6 +9,8 @@
 
   // Polices standard du PDF : jeu de caractères WinAnsi
   const propre = s => String(s ?? "").replace(/[  ]/g, " ").replace(/[−–—]/g, "-").replace(/↔/g, "/").replace(/≠/g, "différent de").replace(/→/g, "->").replace(/✓/g, "").replace(/[“”]/g, '"').replace(/[^\x00-\xff€’‘…œŒ•]/g, "");
+  // Le document est lui-même la demande adressée à la gestion : on retire les conseils « Demandez… » destinés à l'adhérent
+  const courrier = t => String(t || "").replace(/\s*Demandez[^.]*\./g, "").trim();
 
   let charge = null;
   function charger(src) { return new Promise((ok, ko) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => ko(new Error("Chargement impossible : " + src)); document.head.appendChild(s); }); }
@@ -107,7 +109,7 @@
         if (ecarts.length) y = paragraphe("Je vous remercie également de me confirmer les points suivants :", y);
         tableau({
           head: [["Point à confirmer", "Constat"]],
-          body: verifs.map(r => [propre(r.titre + (r.ref ? `\nRéf. : ${r.ref}` : "")), propre(r.detail || "")]),
+          body: verifs.map(r => [propre(r.titre + (r.ref ? `\nRéf. : ${r.ref}` : "")), propre(courrier(r.detail))]),
           headStyles: { fillColor: ORANGE, textColor: 255, fontStyle: "bold" },
           columnStyles: { 0: { cellWidth: 70 }, 1: { cellWidth: 108, fontSize: 8 } }
         });
@@ -126,12 +128,12 @@
     }
 
     // Détail des contrôles
-    const ordre = ["Primes de vol", "Heures supplémentaires", "Concordance EP4 ↔ bulletin", "Contrôle de l'EP4", "Éléments fixes", "Absences", "Calcul des lignes", "Totaux", "À savoir"];
+    const ordre = ["Primes de vol", "Heures supplémentaires", "Concordance EP4 ↔ bulletin", "Immobilisations sol et délégation", "Contrôle de l'EP4", "Éléments fixes", "Absences", "Calcul des lignes", "Totaux", "À savoir"];
     const lignesCtrl = [];
     ordre.forEach(g => {
       const rs = v.resultats.filter(r => r.groupe === g); if (!rs.length) return;
       lignesCtrl.push([{ content: propre(g.toUpperCase()), colSpan: 3, styles: { fillColor: ROSE_CLAIR, textColor: FRAMBOISE, fontStyle: "bold", fontSize: 7.5 } }]);
-      rs.forEach(r => lignesCtrl.push([propre(r.titre + (r.ref ? `\nRéf. : ${r.ref}` : "")), STATUT[r.statut][0], propre(r.detail || "")]));
+      rs.forEach(r => lignesCtrl.push([propre(r.titre + (r.ref ? `\nRéf. : ${r.ref}` : "")), STATUT[r.statut][0], propre(courrier(r.detail))]));
     });
     tableau({
       head: [["Contrôle", "Résultat", "Détail"]], body: lignesCtrl,

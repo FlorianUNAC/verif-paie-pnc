@@ -10,6 +10,7 @@
     const t = re => re.test(L);
     if (t(/ (CSG|CRDS|COTIS|CRPN|PREVOY|MUTUEL|COMPLEMENTAIRE SANTE|FRAIS DE SANTE|CHOMAGE|VIEILLESSE|AGIRC|ARRCO|URSSAF|SECURITE SOCIALE|ASSURANCE|PLAFONNE|DEPLAFONNE|TRANCHE|REDUCTION GENERALE|EXONERATION|FAMILLE )/)) return "cotisation";
     if (t(/ (PRELEVEMENT A LA SOURCE|IMPOT SUR LE REVENU|PAS) /)) return "pas";
+    if (t(/ PRIME /) && t(/ (FRP|MRP) /)) return "delegation";
     if (t(/1ER MAI|1 ER MAI|PREMIER MAI/)) return "prime";
     if (t(/FORMATION SYNDICALE|CFESS|DELEGATION|MANDAT/)) return "autre";
     if (t(/ (H S|HRES SUPP?|HEURES? SUP\w*) /)) return "hs";

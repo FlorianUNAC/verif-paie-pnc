@@ -12,7 +12,7 @@ Déposer l'**EP4/EP5** du mois d'activité et le **bulletin de paie** du mois su
 
 - **EP4** (`js/import-af.js`) : feuille horaire (vols, temps de vol réalisé et de référence, TSV, temps d'absence, heures de nuit), feuille de décompte (HV 100 %, HCV, HCT, HCA, H1, H2, PV nuit, PV VLD, totaux, trentièmes, seuil HS), frais de déplacement (repas exonérés / non exonérés, transport, découchers), carnet de vol EP5. Les pages pivotées et les cases vides sont gérées en repérant les colonnes par leurs en-têtes.
 - **Bulletin** : période, emploi, observations (congés), éléments de revenu brut avec leur code (`RAP 202610`…), totaux (brut, cotisations, net), commentaires (taux individuel de PV, heures créditées de M-1, découchers).
-- **Concordance** : coefficient réellement appliqué sur l'EP4, recalcul de chaque vol selon l'accord, PV de l'EP4 = PV payées, garantie mensuelle, heures sup, heures créditées de M-1, indemnités repas, transport, découchers, jours de congés.
+- **Concordance** : coefficient réellement appliqué sur l'EP4, recalcul de chaque vol selon l'accord, PV de l'EP4 = PV payées, garantie mensuelle, heures sup, heures créditées de M-1, indemnités repas, transport, découchers, jours de congés, immobilisations sol, jours de délégation, indemnités kilométriques.
 
 Formats reconnus (validés sur douze mois de documents réels, décembre 2025 à novembre 2026) : bulletins à libellés abrégés (début 2026) et détaillés, bulletins complémentaires (fusionnés avec le bulletin du même mois), retenues et remboursements sous le net, rotations à cheval sur deux mois (vols coupés à minuit, escale « XXX »), heures sup sur deux lignes (part fixe et part PV), avance forfaitaire et garantie mensuelle en différence.
 
@@ -37,11 +37,14 @@ Un message d'accompagnement court est proposé pour l'envoi dans EasyRH.
 | Minimum garanti | MC : (30es de présence + 30es de maladie) × 85 / 30 ; LC : (1,127 × 30es de présence + 30es de maladie) × 85 / 30. |
 | Heures sup | HC décomptées au-delà de 75 (65 / 57,5 / 50 en temps alterné), seuil abaissé de 2,5 h par jour d'absence, plancher 16 h. Montant : 1/75e du fixe (et de la prime de fonction) majoré de 25 % + 25 % du taux moyen de PV (total PV ÷ HC décomptées) par heure. |
 | Heures créditées (mode rotation) | Par service de vol H1 = sup(Hcv ; Hct), par rotation H2 = sup(Hca ; ΣH1). Hcv = Σ temps de vol × Cmt + MEP/2 (réf. + 10 min MC / + 30 min LC pour la rémunération) ; Hct = TSV / 1,64 (MC, TSV mini 5,74 h) ou / 1,75 (LC, TSV mini 7 h) ; Hca = 4 HC par jour (MC) ou TA × 5/24 (LC) ; Cmt = sup(70 / (21 Tme + 30) ; 1). Sol : 4 HC par jour, 2 par demi-journée, 3 par réserve non déclenchée, e-learning à 70 %. |
+| Immobilisations sol | Chaque activité sol de l'EP4 (stage, visite médicale, immobilisation sur ordre…) : 4 HC par journée, 2 par demi-journée, × coefficient ; total « Sol » de l'EP4 cohérent ; activités sans heures créditées listées. |
+| Délégation (représentants du personnel) | Ligne « Rep » de l'EP4 : 4 HC rémunérées par jour de déprogrammation (2 par demi-journée) × coefficient ; prime journée FRP/MRP = nombre de jours (43,07 € au 1er mars 2023, revalorisée avec les augmentations générales : 45,04 € en 2026) ; garantie mensuelle de rémunération à partir de 3 jours dans le mois (référence : moyenne des PNC à 100 % de même emploi et base, non publiée) ; congé de formation syndicale (CFESS) : maintien de la rémunération. |
+| Indemnités kilométriques | Trajets liés aux vols (IND. TRANSPORT EXO) = km des étapes de l'EP4 ; journées sol et délégation (INDEMNITE VOITURE LIEE AU COURRIER, ex-IND. TRANSPORT) = km des journées sol de l'EP4 + un aller-retour domicile–base par jour de délégation, × 0,3837 €/km. |
 | Éléments fixes | Traitement fixe (réduit d'1/30e par jour non payé), prime de fonction CC/CCP (barème au 1er octobre 2026), prime HST/STW déclenché CC (20 € par HCV). |
 | Congés, maladie | Nombre de jours SGMM, estimation au 1/30e (fixe + moyenne des PV sur 12 mois) ; rappel du maintien maladie. |
 | Lignes et totaux | Nombre × taux = montant sur chaque ligne ; brut = somme des gains ; net avant impôt = brut − cotisations. |
 
-Sources : Accord collectif PNC 2023-2028, chapitre B ; Accord PNC « conditions de travail et produit » du 14 août 2026. Les règles sont regroupées dans `js/calc.js` (objet `REGLES`) pour faciliter leur mise à jour.
+Sources : Accord collectif PNC 2023-2028, chapitre B ; Accord PNC « conditions de travail et produit » du 14 août 2026 ; Accord local relatif à l'exercice du droit syndical, établissement Exploitation aérienne 2023-2027 (13 juin 2023) ; Code du travail, art. L2145-6. Les règles sont regroupées dans `js/calc.js` (objet `REGLES`) pour faciliter leur mise à jour.
 
 ## Fichiers
 
@@ -57,7 +60,8 @@ Sources : Accord collectif PNC 2023-2028, chapitre B ; Accord PNC « conditions 
 ## À faire
 
 - Valider l'import sur un EP4 moyen-courrier (services de vol à plusieurs étapes, MEP).
-- Comprendre le calcul de la garantie mensuelle appliqué par Air France (toujours supérieur ou égal au minimum de l'accord sur 2026).
+- Garantie mensuelle des représentants : obtenir la moyenne de référence (PNC à 100 % de même emploi et base) pour la contrôler au centime.
+- Confirmer le traitement des journées de formation syndicale (CFESS) et des activités sol sans heures créditées (codes 3EL, MCP, SYS).
 - Valider les règles de congés (SGMM) et de maladie avec la gestion PNC.
 
 Outil d'aide sans valeur contractuelle : seul le bulletin fait foi.
