@@ -6,6 +6,16 @@ Le PNC saisit son profil, son activité du mois et les lignes de son bulletin (o
 
 **Confidentialité :** tout se passe dans le navigateur. Aucun serveur, aucun envoi ; le PDF est lu localement (pdf.js). Le profil peut être mémorisé sur l'appareil (localStorage) et effacé à tout moment.
 
+## Import EP4 et bulletin
+
+Déposer l'**EP4/EP5** du mois d'activité et le **bulletin de paie** du mois suivant (PDF Air France) remplit tout l'outil et lance le contrôle.
+
+- **EP4** (`js/import-af.js`) : feuille horaire (vols, temps de vol réalisé et de référence, TSV, temps d'absence, heures de nuit), feuille de décompte (HV 100 %, HCV, HCT, HCA, H1, H2, PV nuit, PV VLD, totaux, trentièmes, seuil HS), frais de déplacement (repas exonérés / non exonérés, transport, découchers), carnet de vol EP5. Les pages pivotées et les cases vides sont gérées en repérant les colonnes par leurs en-têtes.
+- **Bulletin** : période, emploi, observations (congés), éléments de revenu brut avec leur code (`RAP 202610`…), totaux (brut, cotisations, net), commentaires (taux individuel de PV, heures créditées de M-1, découchers).
+- **Concordance** : coefficient réellement appliqué sur l'EP4, recalcul de chaque vol selon l'accord, PV de l'EP4 = PV payées, garantie mensuelle, heures sup, heures créditées de M-1, indemnités repas, transport, découchers, jours de congés.
+
+Les documents ne quittent jamais l'appareil et ne sont pas conservés dans le dépôt.
+
 ## Contrôles
 
 | Contrôle | Règle |
@@ -25,14 +35,15 @@ Sources : Accord collectif PNC 2023-2028, chapitre B ; Accord PNC « conditions 
 
 - `index.html`, `css/style.css` : interface (charte UNAC).
 - `js/calc.js` : moteur de calcul et contrôles, sans dépendance (testable avec Node).
-- `js/import-pdf.js` : lecture du bulletin PDF et classement des lignes par mot-clé.
+- `js/import-af.js` : lecture des EP4/EP5 et des bulletins Air France.
+- `js/import-pdf.js` : classement des lignes par mot-clé et lecture générique des autres bulletins.
 - `js/app.js` : interface, mémorisation locale, rapport et réclamation.
 - `vendor/` : pdf.js 3.11 (Mozilla, licence Apache 2.0).
 - `polices/` : sous-ensembles des polices de la charte ; `x-complement-*` : Inter (SIL OFL 1.1).
 
 ## À faire
 
-- Caler l'import PDF sur un vrai bulletin Air France anonymisé (libellés et colonnes).
+- Valider l'import sur un EP4 moyen-courrier (services de vol à plusieurs étapes, MEP).
 - Valider les formules d'heures sup, de congés (SGMM) et de maladie avec la gestion PNC.
 
 Outil d'aide sans valeur contractuelle : seul le bulletin fait foi.

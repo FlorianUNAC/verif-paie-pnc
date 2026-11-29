@@ -107,78 +107,139 @@
     };
   }
 
-  /* Calcul de ce qui est dû pour un mois d'activité */
+  /* ---------- EP4 : recalcul indépendant, vol par vol (art. 4.2 à 4.6) ---------- */
+  function dateEP4(s) { const m = String(s || "").match(/^(\d\d)\/(\d\d)\/(\d\d)$/); return m ? Date.UTC(2000 + Number(m[3]), Number(m[2]) - 1, Number(m[1])) : null; }
+
+  function recalculEP4(ep4, regime, coef) {
+    const forfait = REGLES.forfaitEtape[regime], tsvMin = REGLES.tsvMin[regime], div = REGLES.tsvDiviseur[regime];
+    const vols = ep4.vols || [], pris = new Set();
+    const volDe = no => { const i = vols.findIndex((v, k) => !pris.has(k) && v.ligne === no); if (i < 0) return {}; pris.add(i); return vols[i]; };
+    const proche = (a, b) => b === null || b === undefined ? null : Math.abs(a - b) <= 0.0151;
+    const lignes = [], rotations = [];
+    let sv = [], rot = [], debut = 0;
+    const rows = (ep4.decompte || []).filter(r => !r.sol);
+    rows.forEach((r, i) => {
+      const v = volDe(r.vol);
+      const vref = v.vref ?? (r.hv100r !== null ? r.hv100r - forfait : r.hvReel);
+      const reel = v.tvReel ?? r.hvReel ?? vref;
+      const cm = r.cmt ?? cmt(r.tme ?? reel);
+      const L = { date: r.date, vol: r.vol, dep: r.dep, arr: r.arr, avion: r.type, mep: /MEP|PAX|DH/.test(r.sab || ""), vref, reel,
+        nuit: v.nuit || 0, tsv: v.tsv, ta: v.ta, cmt: cm, hv100r: vref + forfait, hv100: Math.max(vref, reel),
+        pvNuit: 0.5 * cm * (v.nuit || 0) * coef, pvVld: REGLES.maj10PV * majoration10h(reel), ep: r, ecarts: [] };
+      const verif = (k, e, lib) => { if (proche(L[k], r[e]) === false) L.ecarts.push({ champ: lib, calcule: L[k], ep4: r[e] }); };
+      if (r.tme !== null && r.cmt !== null && Math.abs(cmt(r.tme) - r.cmt) > 0.0006) L.ecarts.push({ champ: "CMT", calcule: cmt(r.tme), ep4: r.cmt });
+      if (!L.mep) { verif("hv100r", "hv100r", "HV 100 % (r)"); verif("hv100", "hv100", "HV 100 %"); }
+      verif("pvNuit", "pvNuit", "PV nuit"); verif("pvVld", "pvVld", "PV VLD");
+      lignes.push(L); sv.push(L);
+      if (r.h1 !== null || r.h1r !== null || i === rows.length - 1) {
+        const vs = sv.filter(x => !x.mep), meps = sv.filter(x => x.mep), c = L.cmt;
+        const mepH = meps.reduce((s, x) => s + Math.max(x.vref, x.reel), 0);
+        L.hcvR = vs.reduce((s, x) => s + x.hv100r, 0) * c + mepH / 2;
+        L.hcv = vs.reduce((s, x) => s + x.hv100, 0) * c + mepH / 2;
+        L.hct = Math.max(Math.max(0, ...sv.map(x => x.tsv || 0)), tsvMin) / div;
+        L.h1r = Math.max(L.hcvR, L.hct); L.h1 = Math.max(L.hcv, L.hct);
+        verif("hcvR", "hcvr", "HCV (r)"); verif("hcv", "hcv", "HCV"); verif("hct", "hct", "HCT"); verif("h1r", "h1r", "H1 (r)"); verif("h1", "h1", "H1");
+        rot.push({ h1r: L.h1r, h1: L.h1 }); sv = [];
+      }
+      if (r.h2 !== null || r.h2r !== null || i === rows.length - 1) {
+        const legs = lignes.slice(debut);
+        let hca;
+        if (regime === "LC") { const ta = [...legs].reverse().find(x => x.ta)?.ta || 0; hca = ta * 5 / 24; }
+        else { const d0 = dateEP4(legs[0].date), d1 = dateEP4(L.date); hca = d0 !== null && d1 !== null ? REGLES.hcJourSol * (Math.round((d1 - d0) / 864e5) + 1) : 0; }
+        L.hca = hca;
+        L.h2r = Math.max(hca, rot.reduce((s, x) => s + x.h1r, 0)); L.h2 = Math.max(hca, rot.reduce((s, x) => s + x.h1, 0));
+        verif("hca", "hca", "HCA"); verif("h2r", "h2r", "H2 (r)"); verif("h2", "h2", "H2");
+        rotations.push({ debut: legs[0].date, fin: L.date, trajet: [legs[0].dep, ...legs.map(x => x.arr)].join("-"), hca, h2r: L.h2r, h2: L.h2,
+          h2rEP4: r.h2r, h2EP4: r.h2, ok: legs.every(x => !x.ecarts.length) });
+        rot = []; debut = lignes.length;
+      }
+    });
+    return { lignes, rotations,
+      hcrVol: rotations.reduce((s, x) => s + x.h2r, 0), hcVol: rotations.reduce((s, x) => s + x.h2, 0),
+      pvNuit: lignes.reduce((s, x) => s + x.pvNuit, 0), pvVld: lignes.reduce((s, x) => s + x.pvVld, 0),
+      hNuit: lignes.reduce((s, x) => s + x.nuit, 0), nbEcarts: lignes.reduce((s, x) => s + x.ecarts.length, 0) };
+  }
+
+  /* Coefficient effectivement appliqué sur l'EP4 (PV ÷ HC rémunérées) */
+  function coefEP4(ep4) {
+    const t = (ep4 && ep4.totaux) || {}, src = t.total && t.total.hcr ? t.total : t.vol;
+    return src && src.hcr ? src.pv / src.hcr : null;
+  }
+
+  /* ---------- Ce qui est dû pour un mois d'activité ---------- */
   function calculAttendu(p) {
     const regime = p.regime === "LC" ? "LC" : "MC";
     const coef = coefPVHC(regime, p.ymActivite);
     const coefAncien = ancienCoef(regime);
     const tf = n(p.tf), pvei = n(p.pvei);
-
-    // Heures créditées vol
-    let hcVolR, hcVolD, pvNuit, pvNuitAncien, unites10, hNuit;
-    let rotations = [];
-    if (p.mode === "detail") {
-      rotations = (p.rotations || []).map(r => calculRotation(r, regime, coef));
-      hcVolR = rotations.reduce((s, r) => s + r.h2r, 0);
-      hcVolD = rotations.reduce((s, r) => s + r.h2d, 0);
-      pvNuit = rotations.reduce((s, r) => s + r.pvNuit, 0);
-      pvNuitAncien = pvNuit * coefAncien / coef;
-      unites10 = rotations.reduce((s, r) => s + r.unites10, 0);
-      hNuit = rotations.reduce((s, r) => s + r.hNuit, 0);
-    } else {
-      hcVolR = n(p.hcVolR);
-      hcVolD = p.hcVolD === "" || p.hcVolD === undefined || p.hcVolD === null ? hcVolR : n(p.hcVolD);
-      hNuit = n(p.nuit);
-      pvNuit = 0.5 * hNuit * coef;
-      pvNuitAncien = 0.5 * hNuit * coefAncien;
-      unites10 = (p.vols10 || []).reduce((s, t) => s + majoration10h(n(t)), 0);
-    }
-
-    // Activité sol (art. 4.2) : jour 4 HC, demi-journée 2 HC, réserve non déclenchée 3 HC, e-learning 70 % (rémunéré, non décompté)
-    const hcSolD = REGLES.hcJourSol * n(p.joursSol) + REGLES.hcDemiJourSol * n(p.demiJoursSol) + REGLES.hcReserve * n(p.reserves);
-    const hcSolR = hcSolD + REGLES.elearning * n(p.elearning);
-    const hcR = hcVolR + hcSolR, hcD = hcVolD + hcSolD;
-
-    // Primes de vol
-    const pv10 = unites10 * REGLES.maj10PV;
-    const pvHC = hcR * coef, pvHCAncien = hcR * coefAncien;
     const a = p.absences || {};
     const jMaladie = n(a.maladie), jConges = n(a.conges), jAT = n(a.at), jInapt = n(a.inaptitude), jSansSolde = n(a.sansSolde);
-    const pvMaladie = REGLES.pvMaladieMois * jMaladie / 30;
+    const taux = p.tempsAlterne && REGLES.seuilHSTempsAlterne[p.tempsAlterne] ? p.tempsAlterne : null;
+    const seuilBase = taux ? REGLES.seuilHSTempsAlterne[taux] : REGLES.seuilHS;
+    const ep4 = p.mode === "ep4" && p.ep4 ? p.ep4 : null;
+
+    let hcVolR, hcVolD, hcSolR, hcSolD, pvNuit, pvNuitAncien, unites10, hNuit, rotations = [], recalcul = null, kEP4 = null;
+    let presence, joursAbattement;
+    if (ep4) {
+      const t = ep4.totaux || {}, tot = t.total || {}, vol = t.vol || {};
+      kEP4 = coefEP4(ep4);
+      recalcul = recalculEP4(ep4, regime, coef);
+      hcVolR = vol.hcr ?? recalcul.hcrVol; hcVolD = vol.hc ?? recalcul.hcVol;
+      hcSolR = (tot.hcr ?? hcVolR) - hcVolR; hcSolD = (t.calculHS ?? tot.hc ?? hcVolD) - hcVolD;
+      const nuitEP4 = tot.pvNuit ?? recalcul.pvNuit;
+      pvNuit = kEP4 ? nuitEP4 * coef / kEP4 : recalcul.pvNuit;
+      pvNuitAncien = kEP4 ? nuitEP4 * coefAncien / kEP4 : recalcul.pvNuit * coefAncien / coef;
+      unites10 = (tot.pvVld ?? recalcul.pvVld) / REGLES.maj10PV;
+      hNuit = recalcul.hNuit;
+      presence = t.nb30 ?? Math.max(0, 30 - (jMaladie + jConges + jAT + jInapt + jSansSolde));
+      joursAbattement = 30 - presence;
+    } else {
+      if (p.mode === "detail") {
+        rotations = (p.rotations || []).map(r => calculRotation(r, regime, coef));
+        hcVolR = rotations.reduce((s, r) => s + r.h2r, 0);
+        hcVolD = rotations.reduce((s, r) => s + r.h2d, 0);
+        pvNuit = rotations.reduce((s, r) => s + r.pvNuit, 0);
+        pvNuitAncien = pvNuit * coefAncien / coef;
+        unites10 = rotations.reduce((s, r) => s + r.unites10, 0);
+        hNuit = rotations.reduce((s, r) => s + r.hNuit, 0);
+      } else {
+        hcVolR = n(p.hcVolR);
+        hcVolD = p.hcVolD === "" || p.hcVolD === undefined || p.hcVolD === null ? hcVolR : n(p.hcVolD);
+        hNuit = n(p.nuit);
+        pvNuit = 0.5 * hNuit * coef; pvNuitAncien = 0.5 * hNuit * coefAncien;
+        unites10 = (p.vols10 || []).reduce((s, t) => s + majoration10h(n(t)), 0);
+      }
+      hcSolD = REGLES.hcJourSol * n(p.joursSol) + REGLES.hcDemiJourSol * n(p.demiJoursSol) + REGLES.hcReserve * n(p.reserves);
+      hcSolR = hcSolD + REGLES.elearning * n(p.elearning);
+      presence = Math.max(0, 30 - (jMaladie + jConges + jAT + jInapt + jSansSolde));
+      joursAbattement = jConges + jAT + jInapt + (taux ? 0 : jSansSolde) + (a.maladieLongue ? jMaladie : 0);
+    }
+    const hcR = hcVolR + hcSolR, hcD = hcVolD + hcSolD;
+
+    const pv10 = unites10 * REGLES.maj10PV;
+    const pvHC = hcR * coef, pvHCAncien = hcR * coefAncien;
+    const pvMaladie = ep4 ? 0 : REGLES.pvMaladieMois * jMaladie / 30;
     const pvActivite = pvHC + pvNuit + pv10 + pvMaladie;
     const pvActiviteAncien = pvHCAncien + pvNuitAncien + pv10 + pvMaladie;
 
-    // Minimum garanti (art. 4.8) en trentièmes
-    const absTotal = jMaladie + jConges + jAT + jInapt + jSansSolde;
-    const presence = Math.max(0, 30 - absTotal);
-    const mg = regime === "MC"
-      ? (presence + jMaladie) * REGLES.mgPV / 30
-      : (REGLES.mgCoefLC * presence + jMaladie) * REGLES.mgPV / 30;
-    const pvDues = Math.max(pvActivite, mg);
-    const pvDuesAncien = Math.max(pvActiviteAncien, mg);
+    const mg = regime === "MC" ? (presence + jMaladie) * REGLES.mgPV / 30 : (REGLES.mgCoefLC * presence + jMaladie) * REGLES.mgPV / 30;
+    const pvDues = Math.max(pvActivite, mg), pvDuesAncien = Math.max(pvActiviteAncien, mg);
     const garantieAppliquee = mg > pvActivite + 1e-9;
 
-    // Heures supplémentaires (art. 4.7)
-    const taux = p.tempsAlterne && REGLES.seuilHSTempsAlterne[p.tempsAlterne] ? p.tempsAlterne : null;
-    const seuilBase = taux ? REGLES.seuilHSTempsAlterne[taux] : REGLES.seuilHS;
-    const joursAbattement = jConges + jAT + jInapt + (taux ? 0 : jSansSolde) + (a.maladieLongue ? jMaladie : 0);
     const seuil = Math.max(REGLES.seuilHSPlancher, seuilBase - REGLES.abattementHSJour * joursAbattement);
     const hs = Math.max(0, hcD - seuil);
     const hsMontantEstime = hs * (1.25 * tf / 75 + 0.25 * coef * pvei);
 
-    // Éléments fixes du mois de paie
     const joursNonPayes = n(p.joursNonPayesFixe);
     const tfAttendu = tf * Math.max(0, 30 - joursNonPayes) / 30;
     const primeFonctionRef = primeFonctionReference(p.fonction, regime, p.classe, p.ymPaie);
     const primeFonction = p.fonction === "CC" || p.fonction === "CCP" ? n(p.primeFonction) || primeFonctionRef || 0 : 0;
     const primeCCdeclenche = REGLES.primeHoraireCCdeclenche * n(p.hcvCC);
-
-    // Congés (SGMM, art. 5.7) : 1/30e par jour
     const joursSGMM = jConges + jAT;
     const sgmmJour = (tf + primeFonction + n(p.moyennePV12)) / 30;
 
     return {
-      regime, coef, coefAncien, nouveauCoef: p.ymActivite >= NOUVEAU_COEF,
+      regime, coef, coefAncien, nouveauCoef: p.ymActivite >= NOUVEAU_COEF, ep4: !!ep4, coefEP4: kEP4, recalcul,
       rotations, hcVolR, hcVolD, hcSolR, hcSolD, hcR, hcD, hNuit,
       pvHC, pvNuit, pv10, unites10, pvMaladie, pvActivite, pvActiviteAncien,
       presence, mg, pvDues, pvDuesAncien, garantieAppliquee,
@@ -188,75 +249,91 @@
     };
   }
 
-  /* Comparaison avec le bulletin */
+  /* ---------- Comparaison avec le bulletin ---------- */
   function tolerance(m) { return Math.max(0.05, Math.abs(m) * 0.002); }
+  const sansAcc = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
 
-  function verifier(p, lignes, totaux) {
+  function joursDansMois(du, au, ym) {
+    const [y, m] = ym.split("-").map(Number);
+    const d0 = Math.max(Date.parse(du), Date.UTC(y, m - 1, 1)), d1 = Math.min(Date.parse(au), Date.UTC(y, m, 0));
+    return d1 >= d0 ? Math.round((d1 - d0) / 864e5) + 1 : 0;
+  }
+
+  function verifier(p, lignes, totaux, docs) {
     const A = calculAttendu(p);
     const res = [];
     const add = (o) => res.push(o);
     const L = (lignes || []).filter(l => l && l.garder !== false);
     const deType = t => L.filter(l => l.type === t);
-    const somme = (ls, k) => ls.reduce((s, l) => s + (isFinite(parseNombre(l[k])) ? parseNombre(l[k]) : 0), 0);
+    const val = (l, k) => { const x = parseNombre(l[k]); return isFinite(x) ? x : null; };
+    const somme = (ls, k) => ls.reduce((s, l) => s + (val(l, k) ?? 0), 0);
     const eur = x => arr(x, 2);
+    const d = docs || {};
+    const ep4 = A.ep4 ? p.ep4 : null, T4 = ep4 ? (ep4.totaux || {}) : {};
+    const infos = d.infos || {};
 
     /* 1. Calcul de chaque ligne */
     const lignesCalc = [];
     for (const l of L) {
-      const nb = parseNombre(l.nombre), tx = parseNombre(l.taux), mt = parseNombre(l.montant);
-      if (!isFinite(nb) || !isFinite(tx) || !isFinite(mt) || nb === 0 || tx === 0) continue;
-      const brut = nb * tx, pct = nb * tx / 100;
-      const ok = Math.abs(Math.abs(brut) - Math.abs(mt)) <= tolerance(mt) || Math.abs(Math.abs(pct) - Math.abs(mt)) <= tolerance(mt);
-      const att = l.type === "cotisation" || Math.abs(Math.abs(pct) - Math.abs(mt)) < Math.abs(Math.abs(brut) - Math.abs(mt)) ? pct : brut;
-      lignesCalc.push({ lib: l.libelle, ok, attendu: att, montant: mt, retenue: ["cotisation", "pas"].includes(l.type) });
+      const nb = val(l, "nombre"), tx = val(l, "taux"), mt = val(l, "montant");
+      if (nb === null || tx === null || mt === null || nb === 0 || tx === 0) continue;
+      const formes = l.type === "garantie" ? [nb - tx] : l.type === "cotisation" ? [nb * tx / 100] : [nb * tx, nb * tx / 100, nb * tx / 30];
+      const att = formes.reduce((b, f) => Math.abs(f - mt) < Math.abs(b - mt) ? f : b, formes[0]);
+      lignesCalc.push({ lib: l.libelle, ok: Math.abs(att - mt) <= tolerance(mt), attendu: att, montant: mt, retenue: ["cotisation", "pas"].includes(l.type) });
     }
     const fausses = lignesCalc.filter(x => !x.ok);
     if (lignesCalc.length) {
-      // Impact : un gain sous-calculé est en défaveur du PNC ; une retenue sur-calculée aussi.
-      const impact = fausses.reduce((s, f) => s + (f.retenue ? (Math.abs(f.montant) - Math.abs(f.attendu)) : (Math.abs(f.attendu) - Math.abs(f.montant))), 0);
-      add({
-        id: "arith", groupe: "Calcul des lignes", statut: fausses.length ? "ecart" : "ok",
-        titre: fausses.length ? `${fausses.length} ligne(s) où nombre × taux ≠ montant` : `Nombre × taux = montant sur les ${lignesCalc.length} lignes contrôlables`,
-        detail: fausses.length ? fausses.map(f => `${f.lib || "Ligne"} : ${fmtE(f.attendu)} calculés, ${fmtE(f.montant)} sur le bulletin`).join(" · ") : "Aucune erreur de multiplication sur le bulletin.",
-        impact: fausses.length ? eur(impact) : 0
-      });
+      const impact = fausses.reduce((s, f) => s + (f.retenue ? (Math.abs(f.montant) - Math.abs(f.attendu)) : (f.attendu - f.montant)), 0);
+      add({ id: "arith", groupe: "Calcul des lignes", statut: fausses.length ? "ecart" : "ok",
+        titre: fausses.length ? `${fausses.length} ligne(s) où le calcul ne tombe pas juste` : `Calcul juste sur les ${lignesCalc.length} lignes avec quantité et taux`,
+        detail: fausses.length ? fausses.map(f => `${f.lib || "Ligne"} : ${fmtE(f.attendu)} calculés, ${fmtE(f.montant)} sur le bulletin`).join(" · ") : "Quantité × valeur unitaire = montant (le traitement fixe est en trentièmes, la garantie en différence).",
+        impact: fausses.length ? eur(impact) : 0 });
     }
 
-    /* 2. Primes de vol */
-    const lpv = deType("pv");
+    /* 2. Primes de vol et minimum garanti */
+    const lpv = deType("pv"), lgar = deType("garantie");
     if (A.pvei > 0 && (A.hcR > 0 || A.mg > 0)) {
+      const qte = lpv.reduce((s, l) => s + (val(l, "nombre") ?? (val(l, "montant") || 0) / A.pvei), 0);
+      const payeE = somme(lpv, "montant"), garE = somme(lgar, "montant");
+      const dueE = A.pvDues * A.pvei, totalPaye = payeE + garE, ecartTotal = dueE - totalPaye;
+      const detail = [
+        A.ep4 ? `EP4 : ${fmtH(A.hcR)} HC rémunérées` : `Heures créditées rémunérées : ${fmtH(A.hcR)} HC`,
+        `× ${fmtC(A.coef)} = ${fmtPV(A.pvHC)} PV`,
+        A.pvNuit ? `nuit : ${fmtPV(A.pvNuit)} PV` : "", A.pv10 ? `vols de plus de 10 h : ${fmtPV(A.pv10)} PV` : "",
+        A.pvMaladie ? `forfait maladie : ${fmtPV(A.pvMaladie)} PV` : "",
+        `soit ${fmtPV(A.pvActivite)} PV d'activité ; payées : ${fmtPV(qte)} PV`
+      ].filter(Boolean).join(" · ");
       if (!lpv.length) {
-        add({ id: "pv", groupe: "Primes de vol", statut: "verif", titre: "Aucune ligne de primes de vol saisie",
-          detail: `Attendu : ${fmtPV(A.pvDues)} PV, soit ${fmtE(A.pvDues * A.pvei)}. Ajoutez les lignes PV du bulletin (y compris nuit, garantie, longues étapes) pour comparer.` });
+        add({ id: "pv", groupe: "Primes de vol", statut: "verif", titre: "Aucune ligne de primes de vol sur le bulletin", detail: `Attendu : ${fmtPV(A.pvActivite)} PV d'activité (${fmtE(A.pvActivite * A.pvei)}).` });
+      } else if (Math.abs(qte - A.pvActivite) <= 0.05) {
+        add({ id: "pv", groupe: "Primes de vol", statut: "ok", titre: `Primes de vol d'activité conformes (${fmtPV(qte)} PV)`, detail });
       } else {
-        const payeE = somme(lpv, "montant");
-        const dueE = A.pvDues * A.pvei, dueAncE = A.pvDuesAncien * A.pvei;
-        const diffE = dueE - payeE, tol = Math.max(0.5, dueE * 0.002);
-        const detail = [
-          `Heures créditées rémunérées : ${fmtH(A.hcR)} HC × ${fmtC(A.coef)} = ${fmtPV(A.pvHC)} PV`,
-          A.pvNuit ? `majoration de nuit : ${fmtPV(A.pvNuit)} PV` : "",
-          A.pv10 ? `vols de plus de 10 h : ${fmtPV(A.pv10)} PV` : "",
-          A.pvMaladie ? `forfait maladie : ${fmtPV(A.pvMaladie)} PV` : "",
-          `minimum garanti : ${fmtPV(A.mg)} PV`,
-          `PV dues : ${fmtPV(A.pvDues)} × ${fmtE(A.pvei)} = ${fmtE(dueE)} ; payées : ${fmtE(payeE)}`
-        ].filter(Boolean).join(" · ");
-        if (Math.abs(diffE) <= tol) {
-          add({ id: "pv", groupe: "Primes de vol", statut: "ok", titre: `Primes de vol conformes (${fmtPV(A.pvDues)} PV${A.garantieAppliquee ? ", minimum garanti" : ""})`, detail });
-        } else if (A.nouveauCoef && !A.garantieAppliquee && Math.abs(dueAncE - payeE) <= tol) {
-          add({ id: "pv", groupe: "Primes de vol", statut: "ecart", impact: eur(diffE),
-            titre: `Ancien coefficient appliqué : ${fmtC(A.coefAncien)} au lieu de ${fmtC(A.coef)} PV par heure créditée`,
-            detail: detail + ` · Depuis l'activité d'octobre 2026, 1 HC rémunérée = ${fmtC(A.coef)} PV (${A.regime}).` });
-        } else {
-          add({ id: "pv", groupe: "Primes de vol", statut: "ecart", impact: eur(diffE),
-            titre: diffE > 0 ? `Il manque ${fmtPV(diffE / A.pvei)} PV (${fmtE(diffE)})` : `${fmtPV(-diffE / A.pvei)} PV payées en plus (${fmtE(-diffE)})`,
-            detail });
-        }
-        const taux = [...new Set(lpv.map(l => parseNombre(l.taux)).filter(x => isFinite(x) && x > 0).map(x => arr(x, 4)))];
-        const tauxHorsPV = taux.filter(t => Math.abs(t - A.pvei) > 0.011 && Math.abs(t - A.pvei * A.coef) > 0.011 && Math.abs(t - A.pvei * A.coefAncien) > 0.011);
-        if (tauxHorsPV.length) add({ id: "pvtaux", groupe: "Primes de vol", statut: "verif",
-          titre: "Taux des lignes PV différent de votre valeur de PV",
-          detail: `Taux lus : ${tauxHorsPV.map(fmtE).join(", ")} ; valeur de PV du profil : ${fmtE(A.pvei)}. Vérifiez votre classe, votre échelon et la date d'effet des augmentations.` });
+        const ancien = A.nouveauCoef && Math.abs(qte - A.pvActiviteAncien) <= 0.05;
+        const couvert = Math.abs(ecartTotal) <= Math.max(0.5, dueE * 0.002) || ecartTotal < 0;
+        add({ id: "pv", groupe: "Primes de vol", statut: couvert ? "verif" : "ecart", impact: couvert ? 0 : eur(ecartTotal),
+          titre: ancien ? `Ancien coefficient appliqué : ${fmtC(A.coefAncien)} au lieu de ${fmtC(A.coef)} PV par heure créditée`
+            : (qte < A.pvActivite ? `Il manque ${fmtPV(A.pvActivite - qte)} PV d'activité` : `${fmtPV(qte - A.pvActivite)} PV d'activité payées en plus`),
+          detail: detail + (couvert && qte < A.pvActivite ? " · Sans effet sur la paie ce mois : le minimum garanti couvre l'écart." : "") +
+            (ancien ? ` · Depuis l'activité d'octobre 2026, 1 HC rémunérée = ${fmtC(A.coef)} PV (${A.regime}).` : "") });
       }
+      // Minimum garanti
+      const mgE = A.mg * A.pvei;
+      if (lgar.length) {
+        const garTotal = lgar.reduce((s, l) => s + (val(l, "nombre") || 0), 0);
+        const ok = totalPaye + 0.5 >= Math.max(mgE, A.pvActivite * A.pvei);
+        add({ id: "mg", groupe: "Primes de vol", statut: ok ? "ok" : "ecart", impact: ok ? 0 : eur(Math.max(mgE, A.pvActivite * A.pvei) - totalPaye),
+          titre: ok ? `Garantie mensuelle appliquée : complément de ${fmtE(garE)}` : "Garantie mensuelle insuffisante",
+          detail: `Primes de vol garanties par Air France : ${fmtE(garTotal || totalPaye)} (PV payées ${fmtE(payeE)} + complément ${fmtE(garE)}) · minimum selon l'accord : ${fmtPV(A.mg)} PV × ${fmtE(A.pvei)} = ${fmtE(mgE)} (${A.presence} trentièmes de présence).` +
+            (ok && garTotal > mgE + 1 ? " Le montant garanti par Air France est supérieur à ce minimum : rien à réclamer." : "") });
+      } else if (A.garantieAppliquee && lpv.length) {
+        const manque = mgE - totalPaye;
+        if (manque > 0.5) add({ id: "mg", groupe: "Primes de vol", statut: "ecart", impact: eur(manque), titre: "Minimum garanti non appliqué",
+          detail: `Activité : ${fmtPV(A.pvActivite)} PV, minimum garanti : ${fmtPV(A.mg)} PV (${A.presence} trentièmes de présence). Aucune ligne de garantie sur le bulletin.` });
+      }
+      const tauxLus = [...new Set(lpv.map(l => val(l, "taux")).filter(x => x > 0).map(x => arr(x, 4)))];
+      const autres = tauxLus.filter(t => Math.abs(t - A.pvei) > 0.011 && Math.abs(t - A.pvei * A.coef) > 0.011 && Math.abs(t - A.pvei * A.coefAncien) > 0.011);
+      if (autres.length) add({ id: "pvtaux", groupe: "Primes de vol", statut: "verif", titre: "Taux des primes de vol différent de votre valeur de PV",
+        detail: `Taux lus : ${autres.map(fmtE).join(", ")} ; valeur de PV : ${fmtE(A.pvei)}. Vérifiez la classe, l'échelon et la date d'effet des augmentations.` });
     }
 
     /* 3. Heures supplémentaires */
@@ -264,92 +341,156 @@
     if (A.hcD > 0) {
       const hsPayees = somme(lhs, "nombre");
       const det = `Heures créditées décomptées : ${fmtH(A.hcD)} HC · seuil : ${fmtH(A.seuil)} HC` +
-        (A.joursAbattement ? ` (${fmtH(A.seuilBase)} − 2,5 h × ${A.joursAbattement} j d'absence)` : "") +
-        ` · heures sup dues : ${fmtH(A.hs)} · payées : ${lhs.length ? fmtH(hsPayees) : "aucune ligne"}`;
+        (A.joursAbattement ? ` (${fmtH(A.seuilBase)} − 2,5 h × ${A.joursAbattement} j)` : "") +
+        ` · heures sup dues : ${fmtH(A.hs)} · payées : ${lhs.length ? fmtH(hsPayees) : "aucune"}`;
       if (A.hs < 0.05 && !lhs.length) add({ id: "hs", groupe: "Heures supplémentaires", statut: "ok", titre: "Pas d'heures supplémentaires dues ce mois", detail: det });
       else if (lhs.length && Math.abs(A.hs - hsPayees) <= 0.05) add({ id: "hs", groupe: "Heures supplémentaires", statut: "ok", titre: `Heures supplémentaires conformes (${fmtH(A.hs)} h)`, detail: det });
       else if (A.hs > hsPayees) add({ id: "hs", groupe: "Heures supplémentaires", statut: "ecart", impact: eur((A.hs - hsPayees) * (1.25 * A.tf / 75 + 0.25 * A.coef * A.pvei)), estime: true,
         titre: `Il manque ${fmtH(A.hs - hsPayees)} heure(s) supplémentaire(s)`, detail: det + " · Montant estimé : 1/75e du fixe majoré de 25 % + 25 % de la PV horaire." });
-      else add({ id: "hs", groupe: "Heures supplémentaires", statut: "verif", titre: `${fmtH(hsPayees - A.hs)} heure(s) sup payée(s) au-delà du calcul`, detail: det + " · Vérifiez les heures décomptées sur le relevé d'activité." });
+      else add({ id: "hs", groupe: "Heures supplémentaires", statut: "verif", titre: `${fmtH(hsPayees - A.hs)} heure(s) sup payée(s) au-delà du calcul`, detail: det });
     }
 
-    /* 4. Traitement fixe */
+    /* 4. EP4 : contrôle interne et concordance avec le bulletin */
+    if (ep4) {
+      const G = "Contrôle de l'EP4", C = "Concordance EP4 ↔ bulletin";
+      const k = A.coefEP4;
+      if (k) {
+        const okK = Math.abs(k - A.coef) < 0.0015;
+        add({ id: "coef", groupe: G, statut: okK ? "ok" : "ecart", impact: 0,
+          titre: okK ? `Coefficient appliqué sur l'EP4 : 1 HC = ${fmtC(A.coef)} PV` : `L'EP4 applique 1 HC = ${fmtC(arr(k, 3))} PV au lieu de ${fmtC(A.coef)}`,
+          detail: `PV vol et sol ÷ HC rémunérées = ${fmtPV((T4.total || T4.vol).pv)} ÷ ${fmtH((T4.total || T4.vol).hcr)}.` + (okK ? "" : " Le manque à gagner est chiffré dans « Primes de vol ».") });
+      }
+      const R = A.recalcul;
+      if (R && R.lignes.length) {
+        const ecarts = R.lignes.filter(x => x.ecarts.length);
+        add({ id: "recalc", groupe: G, statut: ecarts.length ? "verif" : "ok",
+          titre: ecarts.length ? `Recalcul : écart sur ${ecarts.length} vol(s) sur ${R.lignes.length}` : `Heures créditées recalculées : identiques sur les ${R.lignes.length} vols`,
+          detail: ecarts.length ? ecarts.map(x => `${x.date} ${x.vol} : ` + x.ecarts.map(e => `${e.champ} ${fmtH(e.calcule)} (EP4 ${fmtH(e.ep4)})`).join(", ")).join(" · ")
+            : `Temps de vol, TSV, temps d'absence, nuit et vols de plus de 10 h recalculés selon l'accord : ${fmtH(R.hcrVol)} HC rémunérées vol.` });
+      }
+      if (T4.totalPV !== null && T4.totalPV !== undefined && T4.total) {
+        const somme4 = (T4.total.pv || 0) + (T4.total.pvNuit || 0) + (T4.total.pvVld || 0);
+        add({ id: "tot4", groupe: G, statut: Math.abs(somme4 - T4.totalPV) <= 0.02 ? "ok" : "verif", impact: 0,
+          titre: Math.abs(somme4 - T4.totalPV) <= 0.02 ? `Total PV de l'EP4 juste (${fmtPV(T4.totalPV)} PV)` : "Total PV de l'EP4 incohérent",
+          detail: `${fmtPV(T4.total.pv)} PV vol et sol + ${fmtPV(T4.total.pvNuit || 0)} nuit + ${fmtPV(T4.total.pvVld || 0)} VLD = ${fmtPV(somme4)}.` });
+      }
+      if (T4.seuilHS !== null && T4.seuilHS !== undefined) {
+        const okS = Math.abs(T4.seuilHS - A.seuil) <= 0.01, okH = Math.abs((T4.hsNb || 0) - A.hs) <= 0.05;
+        add({ id: "seuil4", groupe: G, statut: okS && okH ? "ok" : "verif",
+          titre: okS && okH ? `Seuil d'heures sup juste (${fmtH(T4.seuilHS)} HC pour ${A.presence} trentièmes)` : "Seuil ou nombre d'heures sup de l'EP4 à vérifier",
+          detail: `EP4 : seuil ${fmtH(T4.seuilHS)}, calcul HS ${fmtH(T4.calculHS)}, HS ${fmtH(T4.hsNb || 0)} · recalcul : seuil ${fmtH(A.seuil)}, HS ${fmtH(A.hs)}.` });
+      }
+      // Concordance
+      const ymEP4 = ep4.entete && ep4.entete.ym;
+      if (ymEP4 && p.ymPaie) {
+        const okM = ymAjoute(ymEP4, 1) === p.ymPaie;
+        add({ id: "mois", groupe: C, statut: okM ? "ok" : "verif", titre: okM ? `EP4 de ${ymLong(ymEP4)} ↔ bulletin de ${ymLong(p.ymPaie)}` : "L'EP4 ne correspond pas au mois d'activité du bulletin",
+          detail: okM ? "Les éléments variables de l'activité du mois sont payés le mois suivant." : `EP4 : ${ymLong(ymEP4)} ; le bulletin de ${ymLong(p.ymPaie)} paie l'activité de ${ymLong(ymAjoute(p.ymPaie, -1))}.` });
+      }
+      if (lpv.length && T4.totalPV !== null && T4.totalPV !== undefined) {
+        const qte = somme(lpv, "nombre"), ok = Math.abs(qte - T4.totalPV) <= 0.02;
+        add({ id: "pv4", groupe: C, statut: ok ? "ok" : "verif", impact: 0,
+          titre: ok ? `PV de l'EP4 reportées sur le bulletin (${fmtPV(qte)} PV)` : `PV de l'EP4 (${fmtPV(T4.totalPV)}) ≠ PV payées (${fmtPV(qte)})`, detail: "" });
+      }
+      if (infos.hcM1 !== undefined && infos.hcM1 !== null && T4.calculHS !== null && T4.calculHS !== undefined) {
+        const ok = Math.abs(infos.hcM1 - T4.calculHS) <= 0.02;
+        add({ id: "hcm1", groupe: C, statut: ok ? "ok" : "verif", titre: ok ? `Heures créditées de M-1 identiques (${fmtH(infos.hcM1)})` : "Heures créditées de M-1 différentes de l'EP4",
+          detail: `Bulletin : ${fmtH(infos.hcM1)} · EP4 (calcul HS) : ${fmtH(T4.calculHS)}.` });
+      }
+      const F = (ep4.frais && ep4.frais.totaux) || {};
+      const lir = deType("ir");
+      if (lir.length || F.exo || F.nonExo) {
+        const exo = lir.filter(l => /N\.?\s?SOUMIS|NON SOUMIS|EXO/.test(sansAcc(l.libelle))), non = lir.filter(l => !exo.includes(l));
+        const se = somme(exo, "montant"), sn = somme(non, "montant"), ae = F.exo || 0, an = F.nonExo || 0;
+        const ok = Math.abs(se - ae) <= 0.02 && Math.abs(sn - an) <= 0.02;
+        add({ id: "ir", groupe: C, statut: ok ? "ok" : "ecart", impact: ok ? 0 : eur(ae + an - se - sn),
+          titre: ok ? `Indemnités repas conformes (${fmtE(ae + an)})` : `Indemnités repas : ${fmtE(ae + an - se - sn)} d'écart avec l'EP4`,
+          detail: `EP4 : ${fmtE(ae)} exonérés + ${fmtE(an)} non exonérés · bulletin : ${fmtE(se)} + ${fmtE(sn)}.` });
+      }
+      const ltr = deType("transport").filter(l => /TRANSPORT/.test(sansAcc(l.libelle)));
+      if (F.km || ltr.length) {
+        const km = somme(ltr, "nombre"), ok = Math.abs(km - (F.km || 0)) <= 0.01;
+        const tx = ltr.length ? val(ltr[0], "taux") || 0 : 0;
+        add({ id: "km", groupe: C, statut: ok ? "ok" : "ecart", impact: ok ? 0 : eur(((F.km || 0) - km) * tx),
+          titre: ok ? `Indemnité transport : ${fmtH(km)} km retrouvés` : `Indemnité transport : ${fmtH(km)} km payés pour ${fmtH(F.km || 0)} km sur l'EP4`, detail: "" });
+      }
+      if (F.mtDec || infos.decouchers) {
+        const ok = Math.abs((F.mtDec || 0) - (infos.decouchers || 0)) <= 0.02;
+        add({ id: "dec", groupe: C, statut: ok ? "ok" : "verif", titre: ok ? `Découchers identiques (${fmtE(F.mtDec || 0)})` : "Montant des découchers différent",
+          detail: `EP4 : ${fmtE(F.mtDec || 0)} · bulletin : ${fmtE(infos.decouchers || 0)}.` });
+      }
+    }
+
+    /* 5. Traitement fixe */
     const lfixe = deType("fixe");
     if (A.tf > 0) {
       if (!lfixe.length) add({ id: "tf", groupe: "Éléments fixes", statut: "verif", titre: "Ligne de traitement fixe non saisie", detail: `Attendu : ${fmtE(A.tfAttendu)}.` });
       else {
-        const paye = somme(lfixe, "montant"), d = A.tfAttendu - paye;
-        add({ id: "tf", groupe: "Éléments fixes", statut: Math.abs(d) <= tolerance(A.tfAttendu) ? "ok" : "ecart", impact: Math.abs(d) <= tolerance(A.tfAttendu) ? 0 : eur(d),
-          titre: Math.abs(d) <= tolerance(A.tfAttendu) ? "Traitement fixe conforme" : `Traitement fixe : écart de ${fmtE(d)}`,
+        const paye = somme(lfixe, "montant"), e = A.tfAttendu - paye, ok = Math.abs(e) <= tolerance(A.tfAttendu);
+        add({ id: "tf", groupe: "Éléments fixes", statut: ok ? "ok" : "ecart", impact: ok ? 0 : eur(e),
+          titre: ok ? `Traitement fixe conforme (${fmtE(paye)})` : `Traitement fixe : écart de ${fmtE(e)}`,
           detail: `Attendu : ${fmtE(A.tf)}` + (A.joursNonPayes ? ` × (30 − ${A.joursNonPayes}) / 30 = ${fmtE(A.tfAttendu)}` : "") + ` · payé : ${fmtE(paye)}` });
       }
     }
-
-    /* 5. Prime de fonction CC / CCP */
     if (p.fonction === "CC" || p.fonction === "CCP") {
       const lf = deType("fonction"), paye = somme(lf, "montant"), att = A.primeFonction;
       const ref = A.primeFonctionRef !== null ? ` (barème au 1er octobre 2026 : ${fmtE(A.primeFonctionRef)})` : "";
       if (!lf.length) add({ id: "fonction", groupe: "Éléments fixes", statut: att ? "ecart" : "verif", impact: eur(att), titre: `Prime de fonction ${p.fonction} absente du bulletin`, detail: `Attendu : ${fmtE(att)}${ref}.` });
       else {
-        const d = att - paye, ok = Math.abs(d) <= tolerance(att);
-        add({ id: "fonction", groupe: "Éléments fixes", statut: ok ? "ok" : "ecart", impact: ok ? 0 : eur(d),
-          titre: ok ? `Prime de fonction ${p.fonction} conforme` : `Prime de fonction ${p.fonction} : écart de ${fmtE(d)}`,
-          detail: `Attendu : ${fmtE(att)}${ref} · payé : ${fmtE(paye)}` });
+        const e = att - paye, ok = Math.abs(e) <= tolerance(att);
+        add({ id: "fonction", groupe: "Éléments fixes", statut: ok ? "ok" : "ecart", impact: ok ? 0 : eur(e),
+          titre: ok ? `Prime de fonction ${p.fonction} conforme` : `Prime de fonction ${p.fonction} : écart de ${fmtE(e)}`, detail: `Attendu : ${fmtE(att)}${ref} · payé : ${fmtE(paye)}` });
       }
     }
     if (A.primeCCdeclenche > 0) {
-      const trouve = L.some(l => Math.abs(parseNombre(l.montant) - A.primeCCdeclenche) <= 0.05);
-      add({ id: "ccdecl", groupe: "Éléments fixes", statut: trouve ? "ok" : "verif",
-        titre: trouve ? "Prime HST/STW déclenché CC retrouvée" : `Prime HST/STW déclenché CC : ${fmtE(A.primeCCdeclenche)} attendus`,
-        detail: `${fmtH(n(p.hcvCC))} HCV effectuées en CC × 20 € brut (accord collectif 2023-2028).` });
+      const trouve = L.some(l => Math.abs((val(l, "montant") || 0) - A.primeCCdeclenche) <= 0.05);
+      add({ id: "ccdecl", groupe: "Éléments fixes", statut: trouve ? "ok" : "verif", titre: trouve ? "Prime HST/STW déclenché CC retrouvée" : `Prime HST/STW déclenché CC : ${fmtE(A.primeCCdeclenche)} attendus`,
+        detail: `${fmtH(n(p.hcvCC))} HCV effectuées en CC × 20 € brut.` });
     }
 
     /* 6. Congés (SGMM) */
-    if (A.joursSGMM > 0) {
-      const lc = deType("conges"), nb = somme(lc, "nombre"), mt = somme(lc, "montant");
-      const det = `${A.joursSGMM} jour(s) indemnisé(s) au 1/30e du salaire global mensuel moyen (fixe + moyenne des PV sur 12 mois)` +
-        (n(p.moyennePV12) ? ` · estimation : ${fmtE(A.sgmmJour)} par jour, soit ${fmtE(A.sgmmJour * A.joursSGMM)}` : " · indiquez votre moyenne de PV sur 12 mois pour estimer le montant") +
-        (lc.length ? ` · bulletin : ${nb ? nb + " j, " : ""}${fmtE(mt)}` : "");
-      const okNb = lc.length && (!nb || Math.abs(nb - A.joursSGMM) < 0.01);
-      add({ id: "conges", groupe: "Absences", statut: lc.length ? (okNb ? "ok" : "verif") : "verif",
-        titre: lc.length ? (okNb ? "Jours de congés retrouvés sur le bulletin" : `Nombre de jours de congés différent (${nb} au lieu de ${A.joursSGMM})`) : "Ligne de congés non saisie", detail: det });
+    const lc = deType("conges"), nbC = somme(lc, "nombre");
+    const obsConges = (d.observations || []).filter(o => /CONGE/.test(sansAcc(o.libelle)) && !/SYNDIC|FORMATION/.test(sansAcc(o.libelle)));
+    const joursObs = p.ymActivite ? obsConges.reduce((s, o) => s + joursDansMois(o.du, o.au, p.ymActivite), 0) : 0;
+    const joursC = joursObs || A.joursSGMM;
+    if (joursC > 0) {
+      const det = `${joursC} jour(s) de congés` + (joursObs ? ` (observations du bulletin : ${obsConges.map(o => `${o.du.slice(8)}/${o.du.slice(5, 7)} au ${o.au.slice(8)}/${o.au.slice(5, 7)}`).join(", ")})` : "") +
+        ` indemnisé(s) au 1/30e du salaire global mensuel moyen` + (lc.length ? ` · bulletin : ${nbC ? fmtH(nbC) + " j, " : ""}${fmtE(somme(lc, "montant"))}` : "");
+      const ok = lc.length && (!nbC || Math.abs(nbC - joursC) < 0.01);
+      add({ id: "conges", groupe: "Absences", statut: ok ? "ok" : "verif",
+        titre: lc.length ? (ok ? `Congés : ${joursC} jour(s) indemnisé(s)` : `Congés : ${fmtH(nbC)} jour(s) payé(s) pour ${joursC}`) : "Aucune ligne de congés sur le bulletin", detail: det });
     }
+    if (A.jMaladie > 0) add({ id: "maladie", groupe: "Absences", statut: "verif", titre: `${A.jMaladie} jour(s) de maladie : maintien à contrôler`,
+      detail: `Dans la limite de 180 jours : traitement fixe maintenu + forfait de 80 PV par mois au prorata (${fmtPV(REGLES.pvMaladieMois * A.jMaladie / 30)} PV). Les IJSS et la carence apparaissent sur des lignes séparées.` });
 
-    /* 7. Maladie */
-    if (A.jMaladie > 0) {
-      add({ id: "maladie", groupe: "Absences", statut: "verif", titre: `${A.jMaladie} jour(s) de maladie : maintien à contrôler`,
-        detail: `Dans la limite de 180 jours : traitement fixe maintenu + forfait de 80 PV par mois au prorata, soit ${fmtPV(A.pvMaladie)} PV (${fmtE(A.pvMaladie * A.pvei)}), déjà inclus dans le calcul des PV. Les IJSS et la carence apparaissent sur des lignes séparées.` });
-    }
-
-    /* 8. Totaux */
+    /* 7. Totaux */
     const t = totaux || {};
     const brut = parseNombre(t.brut);
     if (isFinite(brut) && brut > 0) {
-      const gains = L.filter(l => !["cotisation", "pas", "nonsoumis"].includes(l.type));
-      const sg = somme(gains, "montant"), d = brut - sg;
-      add({ id: "brut", groupe: "Totaux", statut: Math.abs(d) <= 1 ? "ok" : "verif",
-        titre: Math.abs(d) <= 1 ? "Le salaire brut correspond à la somme des lignes" : `Le brut (${fmtE(brut)}) ne correspond pas aux lignes saisies (${fmtE(sg)})`,
-        detail: Math.abs(d) <= 1 ? "" : "Écart souvent dû à une ligne non saisie, ou à une indemnité non soumise (repas, transport) classée dans les gains." });
+      const gains = L.filter(l => !["cotisation", "pas"].includes(l.type));
+      const sg = somme(gains, "montant"), e = brut - sg;
+      add({ id: "brut", groupe: "Totaux", statut: Math.abs(e) <= 0.05 ? "ok" : "verif",
+        titre: Math.abs(e) <= 0.05 ? `Total brut juste (${fmtE(brut)})` : `Le brut (${fmtE(brut)}) ne correspond pas aux lignes (${fmtE(sg)})`,
+        detail: Math.abs(e) <= 0.05 ? "Somme des éléments de revenu brut." : "Écart souvent dû à une ligne non saisie ou supprimée." });
       const net = parseNombre(t.netAvantImpot);
-      const lcot = deType("cotisation");
-      if (isFinite(net) && lcot.length) {
-        const sc = somme(lcot, "montant"), ns = somme(deType("nonsoumis"), "montant");
-        const calc = brut - Math.abs(sc) + ns, dn = net - calc;
-        add({ id: "net", groupe: "Totaux", statut: Math.abs(dn) <= 1 ? "ok" : "verif",
-          titre: Math.abs(dn) <= 1 ? "Net avant impôt cohérent" : `Net avant impôt : ${fmtE(dn)} d'écart avec le calcul`,
-          detail: `Brut ${fmtE(brut)} − cotisations ${fmtE(Math.abs(sc))}` + (ns ? ` + indemnités non soumises ${fmtE(ns)}` : "") + ` = ${fmtE(calc)} · bulletin : ${fmtE(net)}` });
+      const cot = isFinite(parseNombre(t.cotisations)) ? Math.abs(parseNombre(t.cotisations)) : (deType("cotisation").length ? Math.abs(somme(deType("cotisation"), "montant")) : NaN);
+      if (isFinite(net) && isFinite(cot)) {
+        const calc = brut - cot, dn = net - calc;
+        add({ id: "net", groupe: "Totaux", statut: Math.abs(dn) <= 0.05 ? "ok" : "verif",
+          titre: Math.abs(dn) <= 0.05 ? `Net avant impôt juste (${fmtE(net)})` : `Net avant impôt : ${fmtE(dn)} d'écart avec le calcul`,
+          detail: `Brut ${fmtE(brut)} − cotisations salariales ${fmtE(cot)} = ${fmtE(calc)}.` });
       }
     }
 
-    /* 9. Régularisations et rappels */
+    /* 8. À savoir */
     const lreg = deType("regul");
-    if (lreg.length) add({ id: "regul", groupe: "À savoir", statut: "info", titre: `${lreg.length} ligne(s) de régularisation ou de rappel`,
-      detail: lreg.map(l => `${l.libelle || "Régularisation"} : ${fmtE(parseNombre(l.montant) || 0)}`).join(" · ") + ". Demandez le détail du mois concerné à la gestion si le motif n'est pas indiqué." });
+    if (lreg.length) add({ id: "regul", groupe: "À savoir", statut: "info", titre: `${lreg.length} ligne(s) de régularisation, rappel ou retenue`,
+      detail: lreg.map(l => `${l.libelle || "Régularisation"} : ${fmtE(val(l, "montant") || 0)}`).join(" · ") + ". Demandez le détail à la gestion si le motif n'est pas clair." });
     const mp = (p.ymPaie || "").slice(5);
     if (p.ymActivite === "2026-10") add({ id: "coefinfo", groupe: "À savoir", statut: "info", titre: "Premier bulletin au nouveau coefficient",
       detail: `L'activité d'octobre 2026, payée fin novembre, est la première à 1 HC = ${fmtC(A.coef)} PV (${A.regime}). Les primes de fonction CC/CCP révisées s'appliquent dès la paie d'octobre.` });
-    if (mp === "06") add({ id: "1mai", groupe: "À savoir", statut: "info", titre: "Bulletin de juin : 1er mai", detail: "Si vous avez eu une activité le 1er mai (même une minute, heure de Paris), vous devez trouver « 1/30ème fixe 1er mai » et « PV 1er mai » (PV de la journée payées une seconde fois)." });
-    if (mp === "12") add({ id: "pfa", groupe: "À savoir", statut: "info", titre: "Bulletin de décembre : prime de fin d'année", detail: "PFA = 100 % du traitement fixe (prime CC/CCP comprise) + moyenne des PV du 1er décembre au 30 novembre, hors majorations d'heures sup. Avance vers le 15 décembre, régularisée sur la paie de décembre." });
+    if (mp === "06") add({ id: "1mai", groupe: "À savoir", statut: "info", titre: "Bulletin de juin : 1er mai", detail: "Activité le 1er mai (même une minute, heure de Paris) : vous devez trouver « 1/30ème fixe 1er mai » et « PV 1er mai »." });
+    if (mp === "12") add({ id: "pfa", groupe: "À savoir", statut: "info", titre: "Bulletin de décembre : prime de fin d'année", detail: "PFA = 100 % du traitement fixe (prime CC/CCP comprise) + moyenne des PV du 1er décembre au 30 novembre, hors majorations d'heures sup." });
 
     const ecarts = res.filter(r => r.statut === "ecart");
     const enDefaveur = ecarts.filter(r => (r.impact || 0) > 0).reduce((s, r) => s + r.impact, 0);
@@ -357,6 +498,11 @@
     return { attendu: A, resultats: res, synthese: {
       ok: res.filter(r => r.statut === "ok").length, ecarts: ecarts.length,
       verif: res.filter(r => r.statut === "verif").length, enDefaveur: arr(enDefaveur), enFaveur: arr(enFaveur) } };
+  }
+
+  function ymLong(ym) {
+    const M = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+    const [y, m] = String(ym).split("-"); return `${M[Number(m) - 1] || "?"} ${y}`;
   }
 
   /* Formats */
@@ -368,7 +514,7 @@
   function fmtH(x) { return nf2.format(arr(x, 2)); }
   function fmtHM(x) { const m = Math.round(n(x) * 60); return Math.floor(m / 60) + "h" + String(m % 60).padStart(2, "0"); }
 
-  const VP = { REGLES, NOUVEAU_COEF, parseNombre, ymAjoute, coefPVHC, cmt, majoration10h, calculRotation, calculAttendu, verifier,
+  const VP = { REGLES, NOUVEAU_COEF, parseNombre, ymAjoute, ymLong, coefPVHC, cmt, majoration10h, calculRotation, calculAttendu, verifier, recalculEP4, coefEP4,
     primeFonctionReference, fmtE, fmtPV, fmtC, fmtH, fmtHM };
   if (typeof module !== "undefined" && module.exports) module.exports = VP; else root.VP = VP;
 })(typeof window !== "undefined" ? window : globalThis);

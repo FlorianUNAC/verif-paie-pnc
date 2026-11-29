@@ -6,7 +6,8 @@
   const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
   const TYPES = {
     fixe: "Traitement fixe", fonction: "Prime de fonction CC/CCP", pv: "Primes de vol (PV, nuit, garantie…)",
-    hs: "Heures supplémentaires", conges: "Congés (SGMM)", maladie: "Maladie / IJSS", ir: "Indemnités repas",
+    garantie: "Garantie mensuelle (complément)", hs: "Heures supplémentaires", conges: "Congés (SGMM)", maladie: "Maladie / IJSS",
+    ir: "Indemnités repas", transport: "Transport / voiture",
     prime: "Autre prime (PUA, PFA, 1er mai…)", regul: "Régularisation / rappel / avance", autre: "Autre gain",
     nonsoumis: "Indemnité non soumise (hors brut)", cotisation: "Cotisation salariale", pas: "Impôt à la source"
   };
@@ -22,7 +23,7 @@
   const etat = {
     profil: { moisPaie: String(auj.getMonth() + 1).padStart(2, "0"), anneePaie: String(auj.getFullYear()), regime: "MC", fonction: "HST", classe: "C2", tempsAlterne: "", tf: "", pvei: "", primeFonction: "", moyennePV12: "", primeManuelle: false },
     activite: { mode: "rapide", maladieLongue: false, rotations: [] },
-    bulletin: { lignes: [], totaux: {} },
+    bulletin: { lignes: [], totaux: {}, infos: {}, observations: [], meta: {} },
     memo: true
   };
 
@@ -63,7 +64,7 @@
       joursSol: ac.joursSol, demiJoursSol: ac.demiJoursSol, reserves: ac.reserves, elearning: ac.elearning,
       absences: { conges: ac.conges, maladie: ac.maladie, maladieLongue: ac.maladieLongue, at: ac.at, inaptitude: ac.inaptitude, sansSolde: ac.sansSolde },
       joursNonPayesFixe: ac.joursNonPayesFixe, hcvCC: pr.fonction === "HST" ? ac.hcvCC : 0,
-      rotations: ac.rotations
+      rotations: ac.rotations, ep4: ac.mode === "ep4" ? ac.ep4 : null
     };
   }
 
@@ -110,6 +111,9 @@
     $("#aide-nuit").textContent = pr.regime === "MC" ? "MC : de 21 h à 9 h (heure de base). Majorées de 50 %." : "LC : de 18 h à 6 h (heure de l'escale de départ). Majorées de 50 %.";
     $("#mode-rapide").hidden = etat.activite.mode !== "rapide";
     $("#mode-detail").hidden = etat.activite.mode !== "detail";
+    $("#mode-ep4").hidden = etat.activite.mode !== "ep4";
+    document.body.classList.toggle("mode-ep4", etat.activite.mode === "ep4" && !!etat.activite.ep4);
+    majDocs();
   }
 
   function lierChamps() {
@@ -128,8 +132,8 @@
     });
     const ml = $("#maladieLongue"); ml.checked = !!etat.activite.maladieLongue;
     ml.addEventListener("change", () => { etat.activite.maladieLongue = ml.checked; sauver(); majRecap(); });
-    ["brut", "netAvantImpot", "netPaye"].forEach(k => {
-      const el = $("#t-" + k); el.value = etat.bulletin.totaux[k] ?? "";
+    ["brut", "cotisations", "netAvantImpot", "netPaye"].forEach(k => {
+      const el = $("#t-" + k); el.value = fr(etat.bulletin.totaux[k]);
       el.addEventListener("input", () => { etat.bulletin.totaux[k] = el.value; sauver(); });
     });
     $$(".seg[data-champ]").forEach(seg => seg.addEventListener("click", e => {
@@ -137,7 +141,7 @@
       const k = seg.dataset.champ;
       if (k === "mode") { etat.activite.mode = b.dataset.v; if (b.dataset.v === "detail" && !etat.activite.rotations.length) ajouterRotation(); }
       else { etat.profil[k] = b.dataset.v; if (k !== "mode") etat.profil.primeManuelle = false; }
-      majProfilUI(); rendreRotations(); sauver(); majRecap();
+      majProfilUI(); rendreRotations(); rendreEP4(); sauver(); majRecap();
     }));
     const memo = $("#memo"); memo.checked = etat.memo;
     memo.addEventListener("change", () => { etat.memo = memo.checked; sauver(); });
@@ -236,8 +240,8 @@
         ${A.pvNuit ? `<dt>PV de nuit</dt><dd>${VP.fmtPV(A.pvNuit)}</dd>` : ""}
         ${A.pv10 ? `<dt>PV vols &gt; 10 h</dt><dd>${VP.fmtPV(A.pv10)}</dd>` : ""}
         ${A.pvMaladie ? `<dt>PV maladie</dt><dd>${VP.fmtPV(A.pvMaladie)}</dd>` : ""}
-        <dt>Minimum garanti</dt><dd>${VP.fmtPV(A.mg)} PV</dd>
-        <div class="gros"><span>PV dues</span><b>${VP.fmtPV(A.pvDues)}</b></div>
+        <dt>Minimum garanti (accord)</dt><dd>${VP.fmtPV(A.mg)} PV</dd>
+        <div class="gros"><span>PV dues au minimum</span><b>${VP.fmtPV(A.pvDues)}</b></div>
         ${pv ? `<dt>Soit</dt><dd>${VP.fmtE(A.pvDues * A.pvei)}</dd>` : ""}
         <dt>HC décomptées / seuil</dt><dd>${VP.fmtH(A.hcD)} / ${VP.fmtH(A.seuil)}</dd>
         <dt>Heures sup dues</dt><dd>${VP.fmtH(A.hs)}</dd>
@@ -270,37 +274,130 @@
       rendreLignes(); sauver();
       const champs = $$("#lignes tr:last-child input"); (t === "autre" ? champs[0] : (t === "fixe" || t === "fonction" ? champs[3] : champs[1]))?.focus();
     }));
-    $("#vider").addEventListener("click", () => { if (etat.bulletin.lignes.length && !confirm("Supprimer toutes les lignes du tableau ?")) return; etat.bulletin.lignes = []; rendreLignes(); sauver(); });
+    $("#vider").addEventListener("click", () => { if (etat.bulletin.lignes.length && !confirm("Supprimer toutes les lignes du tableau ?")) return; etat.bulletin.lignes = []; etat.bulletin.infos = {}; etat.bulletin.observations = []; rendreLignes(); sauver(); });
 
     const depot = $("#depot"), fichier = $("#fichier");
     ["dragenter", "dragover"].forEach(ev => depot.addEventListener(ev, e => { e.preventDefault(); depot.classList.add("survol"); }));
     ["dragleave", "drop"].forEach(ev => depot.addEventListener(ev, e => { e.preventDefault(); depot.classList.remove("survol"); }));
-    depot.addEventListener("drop", e => { const f = e.dataTransfer.files[0]; if (f) importer(f); });
-    fichier.addEventListener("change", () => { if (fichier.files[0]) importer(fichier.files[0]); fichier.value = ""; });
+    depot.addEventListener("drop", e => { if (e.dataTransfer.files.length) lireFichiers([...e.dataTransfer.files], "#msg-import"); });
+    fichier.addEventListener("change", async () => { if (fichier.files.length) await lireFichiers([...fichier.files], "#msg-import"); fichier.value = ""; });
+    const da = $("#depot-auto"), fa = $("#fichiers-auto");
+    const auto = async fs => { const r = await lireFichiers(fs, "#msg-auto"); if (r.ep4 && r.bulletin) aller(4); };
+    ["dragenter", "dragover"].forEach(ev => da.addEventListener(ev, e => { e.preventDefault(); da.classList.add("survol"); }));
+    ["dragleave", "drop"].forEach(ev => da.addEventListener(ev, e => { e.preventDefault(); da.classList.remove("survol"); }));
+    da.addEventListener("drop", e => { if (e.dataTransfer.files.length) auto([...e.dataTransfer.files]); });
+    fa.addEventListener("change", async () => { if (fa.files.length) await auto([...fa.files]); fa.value = ""; });
   }
 
-  async function importer(f) {
-    const msg = $("#msg-import");
-    msg.innerHTML = "Lecture du bulletin…";
-    try {
-      const r = await window.ImportPDF.lirePDF(f);
-      if (r.scanne || !r.lignes.length) {
-        msg.innerHTML = `<span style="color:var(--verif)">Aucune ligne lisible : ce PDF est sans doute une image (scan ou photo). Saisissez les lignes à la main.</span>`;
-        return;
-      }
-      etat.bulletin.lignes = r.lignes.map(({ libelle, type, nombre, taux, montant }) => ({ libelle, type, nombre, taux, montant }));
-      Object.entries(r.totaux).forEach(([k, v]) => { etat.bulletin.totaux[k] = v; const el = $("#t-" + k); if (el) el.value = v; });
-      rendreLignes(); sauver();
-      const pv = r.lignes.filter(l => l.type === "pv").length;
-      msg.innerHTML = `<span style="color:var(--ok)"><b>${r.lignes.length} lignes importées</b>${pv ? `, dont ${pv} de primes de vol` : ""}.</span> Contrôlez la <b>nature</b> de chaque ligne et supprimez celles qui ne concernent pas ce mois.`;
-    } catch (e) {
-      msg.innerHTML = `<span style="color:var(--ecart)">Lecture impossible (${esc(e.message || e)}). Saisissez les lignes à la main.</span>`;
+  /* ---------- Import des documents Air France ---------- */
+  function fr(x) { return x === null || x === undefined || x === "" ? "" : (typeof x === "number" ? String(Math.round(x * 10000) / 10000).replace(".", ",") : String(x)); }
+
+  function appliquerBulletin(b) {
+    const C = window.ImportPDF.classer;
+    etat.bulletin.lignes = b.lignes.map(l => ({ code: l.code || "", libelle: l.libelle, type: l.type || C(l.libelle, [l.nombre, l.taux, l.montant].filter(Boolean).length), nombre: l.nombre || "", taux: l.taux || "", montant: l.montant || "" }));
+    const t = b.totaux || {};
+    etat.bulletin.totaux = { brut: t.brut, cotisations: t.cotisations, netAvantImpot: t.netAvantImpot ?? t.netBulletin, netPaye: t.netPaye };
+    etat.bulletin.infos = b.infos || {}; etat.bulletin.observations = b.observations || []; etat.bulletin.meta = b.meta || {};
+    const pr = etat.profil, m = b.meta || {};
+    if (m.ymPaie) { pr.anneePaie = m.ymPaie.slice(0, 4); pr.moisPaie = m.ymPaie.slice(5); }
+    const fixe = etat.bulletin.lignes.find(l => l.type === "fixe");
+    if (fixe) { const tx = P(fixe.taux); pr.tf = Math.abs(tx - 30) < 0.001 && P(fixe.nombre) ? fixe.nombre : fixe.montant; }
+    const pv = etat.bulletin.lignes.find(l => l.type === "pv");
+    if (b.infos && b.infos.pvei) pr.pvei = fr(b.infos.pvei); else if (pv && P(pv.taux)) pr.pvei = pv.taux;
+    const E = String(m.emploi || "").toUpperCase();
+    if (E) pr.fonction = /PRINCIPAL|CCP/.test(E) ? "CCP" : /CHEF DE CABINE|^CC\b/.test(E) ? "CC" : "HST";
+    const pf = etat.bulletin.lignes.find(l => l.type === "fonction");
+    if (pf) { pr.primeFonction = pf.montant; pr.primeManuelle = true; } else pr.primeManuelle = false;
+    if (m.tauxActivite) { const ta = Number(m.tauxActivite); pr.tempsAlterne = ta >= 99 ? "" : ta > 82 ? "26" : ta > 72 ? "23" : "20"; }
+  }
+
+  function appliquerEP4(e) {
+    etat.activite.ep4 = e; etat.activite.mode = "ep4";
+    if (e.regime) etat.profil.regime = e.regime;
+    const ymB = etat.bulletin.meta && etat.bulletin.meta.ymPaie;
+    if (e.entete && e.entete.ym && !ymB) { const y = VP.ymAjoute(e.entete.ym, 1); etat.profil.anneePaie = y.slice(0, 4); etat.profil.moisPaie = y.slice(5); }
+  }
+
+  async function lireFichiers(fichiers, zoneMsg) {
+    const msg = $(zoneMsg), bilan = [];
+    msg.innerHTML = "Lecture des documents…";
+    for (const f of fichiers) {
+      try {
+        const r = await window.ImportAF.lireDocument(f);
+        if (r.type === "ep4") {
+          appliquerEP4(r);
+          bilan.push(`<span style="color:var(--ok)"><b>EP4 de ${VP.ymLong(r.entete.ym || "")}</b> : ${r.decompte.filter(x => !x.sol).length} vol(s), ${r.activites.length} activité(s) sol, ${VP.fmtPV(r.totaux.totalPV || 0)} PV.</span>`);
+        } else if (r.type === "bulletin") {
+          if (!r.lignes.length) { bilan.push(`<span style="color:var(--verif)">${esc(f.name)} : aucune ligne de paie reconnue.</span>`); continue; }
+          appliquerBulletin(r);
+          bilan.push(`<span style="color:var(--ok)"><b>Bulletin${r.meta.ymPaie ? " de " + VP.ymLong(r.meta.ymPaie) : ""}</b> : ${r.lignes.length} lignes${r.infos.pvei ? `, PV à ${VP.fmtE(r.infos.pvei)}` : ""}.</span>` + (r.format !== "af" ? " Format non Air France : vérifiez la nature de chaque ligne." : ""));
+        } else if (r.type === "scan") bilan.push(`<span style="color:var(--verif)">${esc(f.name)} : PDF image (scan ou photo), illisible. Utilisez le PDF d'origine.</span>`);
+      } catch (e) { bilan.push(`<span style="color:var(--ecart)">${esc(f.name)} : lecture impossible (${esc(e.message || e)}).</span>`); }
     }
+    msg.innerHTML = bilan.join("<br>");
+    initialiserValeurs();
+    return { ep4: !!etat.activite.ep4, bulletin: etat.bulletin.lignes.length > 0 };
+  }
+
+  function majDocs() {
+    const e = etat.activite.ep4, b = etat.bulletin, el = $("#docs-etat");
+    const puce = (on, txt) => `<span class="doc ${on ? "ok" : ""}"><i>${on ? "✓" : "○"}</i>${txt}</span>`;
+    if (el) el.innerHTML = puce(!!e, e ? `EP4 ${VP.ymLong(e.entete.ym || "")}` : "EP4") +
+      puce(b.lignes.length > 0, b.meta && b.meta.ymPaie ? `Bulletin ${VP.ymLong(b.meta.ymPaie)}` : (b.lignes.length ? "Bulletin" : "Bulletin de paie"));
+  }
+
+  /* ---------- Vue EP4 ---------- */
+  function brancherDepot(dep, inp, msgSel) {
+    inp.addEventListener("change", async () => { if (inp.files.length) await lireFichiers([...inp.files], msgSel); inp.value = ""; });
+    ["dragenter", "dragover"].forEach(ev => dep.addEventListener(ev, x => { x.preventDefault(); dep.classList.add("survol"); }));
+    ["dragleave", "drop"].forEach(ev => dep.addEventListener(ev, x => { x.preventDefault(); dep.classList.remove("survol"); }));
+    dep.addEventListener("drop", async x => { if (x.dataTransfer.files.length) await lireFichiers([...x.dataTransfer.files], msgSel); });
+  }
+
+  function rendreEP4() {
+    const box = $("#mode-ep4"), e = etat.activite.ep4;
+    if (etat.activite.mode !== "ep4") { box.innerHTML = ""; return; }
+    if (!e) {
+      box.innerHTML = `<label class="depot" id="depot-ep4"><img src="img/calendrier.png" alt=""><span><b>Déposer mon EP4</b><small>PDF « EP4/EP5 » du mois d'activité · lu sur votre appareil</small></span><input type="file" id="fichier-ep4" accept="application/pdf,.pdf" hidden></label><div class="msg-import" id="msg-ep4"></div>`;
+      brancherDepot($("#depot-ep4"), $("#fichier-ep4"), "#msg-ep4");
+      return;
+    }
+    const A = VP.calculAttendu(entrees()), R = A.recalcul, t = e.totaux || {}, F = (e.frais && e.frais.totaux) || {};
+    const H = VP.fmtH, PV = VP.fmtPV;
+    const ligne = x => {
+      const ko = x.ecarts.length, titre = ko ? x.ecarts.map(k => `${k.champ} : ${H(k.calcule)} recalculé, ${H(k.ep4)} sur l'EP4`).join(" ; ") : "Identique à l'EP4";
+      return `<tr><td>${esc(x.date)}</td><td>${esc(x.vol)}${x.mep ? " (MEP)" : ""}</td><td>${esc(x.dep || "")}-${esc(x.arr || "")}</td><td>${esc(x.avion || "")}</td>
+        <td>${H(x.reel)}</td><td>${H(x.vref)}</td><td>${x.tsv ? H(x.tsv) : ""}</td><td>${x.nuit ? H(x.nuit) : ""}</td><td>${H(x.hv100r)}</td>
+        <td>${x.pvNuit ? PV(x.pvNuit) : ""}</td><td>${x.pvVld ? PV(x.pvVld) : ""}</td><td class="${ko ? "ko" : "ok"}" title="${esc(titre)}">${ko ? "⚠" : "✓"}</td></tr>`;
+    };
+    let corps = "", i = 0;
+    for (const r of (R ? R.rotations : [])) {
+      while (i < R.lignes.length) { const x = R.lignes[i++]; corps += ligne(x); if (x.h2r !== undefined) break; }
+      corps += `<tr class="rot"><td colspan="8">Rotation ${esc(r.trajet)}${r.hca ? ` · temps d'absence ${H(r.hca)} HC` : ""}</td><td>${H(r.h2r)}</td><td colspan="2">EP4 : ${r.h2rEP4 !== null && r.h2rEP4 !== undefined ? H(r.h2rEP4) : "—"}</td><td class="${r.ok ? "ok" : "ko"}">${r.ok ? "✓" : "⚠"}</td></tr>`;
+    }
+    const act = (e.activites || []).map(a => `${esc(a.debut.split("|")[0].trim())}/${(e.entete.ym || "").slice(5)} ${esc(a.type)} ${esc(a.code)}`).join(" · ");
+    const c = (lib, v) => `<div class="chiffre"><span>${lib}</span><b>${v}</b></div>`;
+    const tot = t.total || {}, vol = t.vol || {};
+    box.innerHTML = `
+      <div class="ep4-tete"><b>EP4 · ${VP.ymLong(e.entete.ym || "")}</b>
+        <span class="tag2">Base ${esc(e.entete.base || "?")}</span><span class="tag2">${A.regime === "LC" ? "Long-courrier" : "Moyen-courrier"}</span>
+        ${A.coefEP4 ? `<span class="tag2">1 HC = ${VP.fmtC(Math.round(A.coefEP4 * 1000) / 1000)} PV appliqué</span>` : ""}
+        <button class="btn fin" id="retirer-ep4" type="button" style="margin-left:auto">Retirer l'EP4</button></div>
+      <div class="defile"><table class="tab-ep4"><thead><tr><th>Date</th><th>Vol</th><th>Trajet</th><th>Avion</th><th>TV réal.</th><th>TV réf.</th><th>TSV</th><th>Nuit</th><th>HC (r)</th><th>PV nuit</th><th>PV VLD</th><th></th></tr></thead>
+      <tbody>${corps || `<tr><td colspan="12">Aucun vol ce mois.</td></tr>`}</tbody></table></div>
+      ${act ? `<div class="ep4-act">Activités sol : ${act}</div>` : ""}
+      <div class="chiffres">
+        ${c("HC rémunérées vol", H(vol.hcr || 0))}${(t.sol || {}).hcr ? c("HC sol", H(t.sol.hcr)) : ""}${(t.rep || {}).hcr ? c("HC « Rep »", H(t.rep.hcr)) : ""}${(t.elearning || {}).hcr ? c("HC e-learning", H(t.elearning.hcr)) : ""}
+        ${c("HC rémunérées total", H(tot.hcr || 0))}${c("PV vol et sol", PV(tot.pv || 0))}${c("PV nuit", PV(tot.pvNuit || 0))}${c("PV VLD", PV(tot.pvVld || 0))}
+        ${c("Total PV", PV(t.totalPV || 0))}${c("Trentièmes de présence", t.nb30 ?? "—")}${c("HC décomptées / seuil", `${H(t.calculHS || 0)} / ${H(t.seuilHS || 0)}`)}${c("Heures sup", H(t.hsNb || 0))}
+        ${F.total ? c("Indemnités repas", VP.fmtE(F.total)) : ""}${F.km ? c("Transport", H(F.km) + " km") : ""}${F.mtDec ? c("Découchers", VP.fmtE(F.mtDec)) : ""}
+      </div>`;
+    $("#retirer-ep4").addEventListener("click", () => { etat.activite.ep4 = null; initialiserValeurs(); });
   }
 
   /* ---------- Résultats ---------- */
   function majResultats() {
-    const v = VP.verifier(entrees(), etat.bulletin.lignes, etat.bulletin.totaux);
+    const v = VP.verifier(entrees(), etat.bulletin.lignes, etat.bulletin.totaux, { infos: etat.bulletin.infos, observations: etat.bulletin.observations });
     const s = v.synthese, A = v.attendu;
     const manque = s.enDefaveur > 0;
     $("#synthese").innerHTML = `
@@ -312,7 +409,7 @@
       <div class="tuile ecart"><b>${s.ecarts}</b><span>écart(s)</span></div>
       <div class="tuile verif"><b>${s.verif}</b><span>à vérifier</span></div>`;
 
-    const ordre = ["Primes de vol", "Heures supplémentaires", "Éléments fixes", "Absences", "Calcul des lignes", "Totaux", "À savoir"];
+    const ordre = ["Primes de vol", "Heures supplémentaires", "Concordance EP4 ↔ bulletin", "Contrôle de l'EP4", "Éléments fixes", "Absences", "Calcul des lignes", "Totaux", "À savoir"];
     const groupes = ordre.map(g => [g, v.resultats.filter(r => r.groupe === g)]).filter(([, l]) => l.length);
     $("#resultats").innerHTML = groupes.length ? groupes.map(([g, l]) => `<div class="groupe-res">${g}</div>` + l.map(r => `
       <div class="res ${r.statut}"><span class="ic">${ICONES[r.statut]}</span>
@@ -338,9 +435,9 @@ Après vérification de mon bulletin de paie de ${nomMois(ymPaie())} (éléments
 
 ${lignes}
 
-Je vous remercie de bien vouloir vérifier ces éléments au regard de l'accord collectif PNC 2023-2028 (chapitre B) et de l'accord PNC du 14 août 2026, et de procéder le cas échéant à la régularisation sur ma prochaine paie. Vous trouverez en pièces jointes mon bulletin et mon relevé d'activité.
+Je vous remercie de bien vouloir vérifier ces éléments au regard de l'accord collectif PNC 2023-2028 (chapitre B) et de l'accord PNC du 14 août 2026, et de procéder le cas échéant à la régularisation sur ma prochaine paie. Vous trouverez en pièces jointes mon bulletin et mon EP4.
 
-Matricule :
+Matricule : ${(etat.activite.ep4 && etat.activite.ep4.entete && etat.activite.ep4.entete.matricule) || ""}
 Régime : ${etat.profil.regime === "MC" ? "moyen-courrier" : "long-courrier"} · Fonction : ${etat.profil.fonction === "HST" ? "HST/STW" : etat.profil.fonction}
 
 Cordialement,
@@ -351,7 +448,7 @@ Cordialement,
   function exemple() {
     if ((etat.bulletin.lignes.length || etat.profil.tf) && !confirm("Remplacer vos saisies par un exemple fictif ?")) return;
     Object.assign(etat.profil, { moisPaie: "11", anneePaie: "2026", regime: "MC", fonction: "HST", classe: "C2", tempsAlterne: "", tf: "2 150,00", pvei: "18,42", primeFonction: "", moyennePV12: "1 650,00", primeManuelle: false });
-    etat.activite = { mode: "rapide", hcVolR: "68,40", hcVolD: "69,90", nuit: "6h30", vols10: "", joursSol: "1", demiJoursSol: "", reserves: "1", elearning: "", conges: "2", maladie: "", maladieLongue: false, at: "", inaptitude: "", sansSolde: "", joursNonPayesFixe: "", hcvCC: "", rotations: [] };
+    etat.activite = { mode: "rapide", ep4: null, hcVolR: "68,40", hcVolD: "69,90", nuit: "6h30", vols10: "", joursSol: "1", demiJoursSol: "", reserves: "1", elearning: "", conges: "2", maladie: "", maladieLongue: false, at: "", inaptitude: "", sansSolde: "", joursNonPayesFixe: "", hcvCC: "", rotations: [] };
     etat.bulletin = { lignes: [
       { libelle: "TRAITEMENT FIXE", type: "fixe", nombre: "", taux: "", montant: "2 150,00" },
       { libelle: "PRIMES DE VOL", type: "pv", nombre: "81,43", taux: "18,42", montant: "1 499,94" },
@@ -359,9 +456,9 @@ Cordialement,
       { libelle: "HEURES SUPPLEMENTAIRES", type: "hs", nombre: "6,90", taux: "40,97", montant: "282,69" },
       { libelle: "INDEMNITE CONGES SGMM", type: "conges", nombre: "2", taux: "126,67", montant: "253,34" },
       { libelle: "INDEMNITES REPAS", type: "ir", nombre: "6", taux: "21,40", montant: "128,40" }
-    ], totaux: {} };
+    ], totaux: {}, infos: {}, observations: [], meta: {} };
     initialiserValeurs(); aller(4);
-    $("#msg-import").innerHTML = `<span style="color:var(--framboise)">Exemple fictif chargé : bulletin de novembre 2026 où les PV d'octobre ont été calculées avec l'ancien coefficient.</span>`;
+    $("#msg-auto").innerHTML = $("#msg-import").innerHTML = `<span style="color:var(--framboise)">Exemple fictif chargé : bulletin de novembre 2026 où les PV d'octobre ont été calculées avec l'ancien coefficient.</span>`;
   }
 
   /* ---------- Divers ---------- */
@@ -371,8 +468,8 @@ Cordialement,
     CHAMPS_PROFIL.forEach(id => $("#" + id).value = etat.profil[id] ?? "");
     CHAMPS_ACTIVITE.forEach(id => $("#" + id).value = etat.activite[id] ?? "");
     $("#maladieLongue").checked = !!etat.activite.maladieLongue;
-    ["brut", "netAvantImpot", "netPaye"].forEach(k => $("#t-" + k).value = etat.bulletin.totaux[k] ?? "");
-    majProfilUI(); rendreRotations(); rendreLignes(); majRecap(); sauver();
+    ["brut", "cotisations", "netAvantImpot", "netPaye"].forEach(k => $("#t-" + k).value = fr(etat.bulletin.totaux[k]));
+    majProfilUI(); rendreRotations(); rendreEP4(); rendreLignes(); majRecap(); sauver();
   }
 
   $("#exemple").addEventListener("click", exemple);
@@ -383,9 +480,9 @@ Cordialement,
   });
   $("#nouveau").addEventListener("click", () => {
     if (!confirm("Effacer l'activité et le bulletin saisis pour contrôler un autre mois ? Votre profil est conservé.")) return;
-    etat.activite = { mode: etat.activite.mode, maladieLongue: false, rotations: [] };
-    etat.bulletin = { lignes: [], totaux: {} };
-    $("#msg-import").innerHTML = "";
+    etat.activite = { mode: etat.activite.mode, maladieLongue: false, rotations: [], ep4: null };
+    etat.bulletin = { lignes: [], totaux: {}, infos: {}, observations: [], meta: {} };
+    $("#msg-import").innerHTML = ""; $("#msg-auto").innerHTML = "";
     initialiserValeurs(); aller(1);
   });
 

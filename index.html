@@ -43,6 +43,19 @@
 
   <!-- ÉTAPE 1 -->
   <section class="etape on" id="etape-1">
+    <div class="carte import-auto">
+      <div class="ia-texte">
+        <h2><span class="pastille"></span><span>Import automatique</span></h2>
+        <p class="aide">Déposez votre <b>EP4</b> du mois d'activité et votre <b>bulletin de paie</b> du mois suivant (PDF Air France). L'outil remplit tout et lance le contrôle.</p>
+        <div class="docs" id="docs-etat"></div>
+      </div>
+      <label class="depot" id="depot-auto">
+        <img src="img/factures.png" alt="">
+        <span><b>Déposer l'EP4 et le bulletin</b><small>un ou deux PDF · lus sur votre appareil</small></span>
+        <input type="file" id="fichiers-auto" accept="application/pdf,.pdf" multiple hidden>
+      </label>
+      <div class="msg-import" id="msg-auto"></div>
+    </div>
     <div class="grille">
       <div class="col">
         <div class="carte">
@@ -87,11 +100,11 @@
       <aside class="col">
         <div class="carte" style="background:var(--rose-clair);box-shadow:none">
           <h2 style="font-size:16px">Comment ça marche</h2>
-          <p class="aide" style="margin:6px 0 10px">Préparez votre <b>bulletin de paie</b> et votre <b>relevé d'activité</b> (CREW) du mois d'activité contrôlé.</p>
+          <p class="aide" style="margin:6px 0 10px">Le plus simple : déposez l'<b>EP4</b> et le <b>bulletin</b> ci-dessus. Sinon, saisissez à la main :</p>
           <ol style="margin:0;padding-left:18px;font-size:13.5px;color:var(--framboise);display:grid;gap:6px">
             <li>Votre profil et vos taux.</li>
             <li>Vos heures créditées, ou vos rotations une par une.</li>
-            <li>Les lignes du bulletin (import PDF possible).</li>
+            <li>Les lignes du bulletin.</li>
             <li>L'outil recalcule ce qui est dû et prépare votre réclamation.</li>
           </ol>
           <button class="btn sec" id="exemple" type="button" style="margin-top:14px;width:100%">Voir un exemple rempli</button>
@@ -107,8 +120,10 @@
       <div class="col">
         <div class="carte">
           <h2><span class="pastille"></span><span>Mes heures créditées · <span id="titre-activite"></span></span></h2>
-          <p class="aide">Avec vos totaux du relevé d'activité, ou rotation par rotation pour recalculer vous-même les heures créditées.</p>
-          <div class="seg" data-champ="mode" style="margin-bottom:16px"><button data-v="rapide" class="on">J'ai mes totaux</button><button data-v="detail">Rotation par rotation</button></div>
+          <p class="aide">Importez votre EP4 : chaque vol est recalculé et comparé. Sans EP4, saisissez vos totaux ou vos rotations une par une.</p>
+          <div class="seg" data-champ="mode" style="margin-bottom:16px"><button data-v="ep4">Mon EP4</button><button data-v="rapide" class="on">J'ai mes totaux</button><button data-v="detail">Rotation par rotation</button></div>
+
+          <div id="mode-ep4" hidden></div>
 
           <div id="mode-rapide">
             <div class="champs">
@@ -126,7 +141,7 @@
           </div>
         </div>
 
-        <div class="carte">
+        <div class="carte hors-ep4">
           <h2><span class="pastille"></span>Activité sol</h2>
           <div class="champs">
             <label class="champ"><span>Journées sol</span><input id="joursSol" inputmode="decimal" placeholder="0"><small>Stage, visite médicale… 4 HC chacune.</small></label>
@@ -138,13 +153,14 @@
 
         <div class="carte">
           <h2><span class="pastille"></span>Absences du mois d'activité</h2>
-          <p class="aide">En jours calendaires. Elles réduisent le minimum garanti et le seuil d'heures sup (2,5 h par jour).</p>
+          <p class="aide hors-ep4">En jours calendaires. Elles réduisent le minimum garanti et le seuil d'heures sup (2,5 h par jour).</p>
+          <p class="aide seul-ep4">Les trentièmes de présence viennent de l'EP4. Indiquez seulement les jours de maladie (ils comptent dans le minimum garanti) et les jours non payés sur le fixe.</p>
           <div class="champs">
-            <label class="champ"><span>Congés annuels</span><input id="conges" inputmode="decimal" placeholder="0"></label>
+            <label class="champ hors-ep4"><span>Congés annuels</span><input id="conges" inputmode="decimal" placeholder="0"></label>
             <label class="champ"><span>Maladie</span><input id="maladie" inputmode="decimal" placeholder="0"><label class="coche" style="font-size:12.5px;margin-top:2px"><input type="checkbox" id="maladieLongue"> Arrêt de plus de 10 jours</label></label>
-            <label class="champ"><span>Accident du travail, maternité, congé familial</span><input id="at" inputmode="decimal" placeholder="0"></label>
-            <label class="champ"><span>Inaptitude temporaire</span><input id="inaptitude" inputmode="decimal" placeholder="0"></label>
-            <label class="champ"><span>Sans solde / non-activité</span><input id="sansSolde" inputmode="decimal" placeholder="0"></label>
+            <label class="champ hors-ep4"><span>Accident du travail, maternité, congé familial</span><input id="at" inputmode="decimal" placeholder="0"></label>
+            <label class="champ hors-ep4"><span>Inaptitude temporaire</span><input id="inaptitude" inputmode="decimal" placeholder="0"></label>
+            <label class="champ hors-ep4"><span>Sans solde / non-activité</span><input id="sansSolde" inputmode="decimal" placeholder="0"></label>
             <label class="champ"><span>Jours non payés sur le fixe</span><input id="joursNonPayesFixe" inputmode="decimal" placeholder="0"><small>Sur le mois de paie (sans solde, temps alterné).</small></label>
           </div>
         </div>
@@ -172,7 +188,7 @@
         <p class="aide">Le PDF est lu dans votre navigateur et n'est envoyé nulle part. Vérifiez ensuite chaque ligne détectée.</p>
         <label class="depot" id="depot">
           <img src="img/factures.png" alt="">
-          <span><b>Déposer le PDF de mon bulletin</b><small>ou cliquer pour le choisir · PDF texte (pas un scan)</small></span>
+          <span><b>Déposer le PDF de mon bulletin</b><small>bulletin Air France ou EP4 · PDF texte (pas un scan)</small></span>
           <input type="file" id="fichier" accept="application/pdf,.pdf" hidden>
         </label>
         <div class="msg-import" id="msg-import"></div>
@@ -200,6 +216,7 @@
         <p class="aide">Facultatif : pour vérifier le brut et le net.</p>
         <div class="champs">
           <label class="champ"><span>Salaire brut</span><div class="suffixe"><input id="t-brut" inputmode="decimal"><i>€</i></div></label>
+          <label class="champ"><span>Cotisations salariales</span><div class="suffixe"><input id="t-cotisations" inputmode="decimal"><i>€</i></div></label>
           <label class="champ"><span>Net à payer avant impôt</span><div class="suffixe"><input id="t-netAvantImpot" inputmode="decimal"><i>€</i></div></label>
           <label class="champ"><span>Net payé</span><div class="suffixe"><input id="t-netPaye" inputmode="decimal"><i>€</i></div></label>
         </div>
@@ -232,6 +249,7 @@
 <script src="vendor/pdf.min.js" defer></script>
 <script src="js/calc.js"></script>
 <script src="js/import-pdf.js"></script>
+<script src="js/import-af.js"></script>
 <script src="js/app.js"></script>
 <script>if("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));</script>
 </body>

@@ -1,0 +1,314 @@
+/* Vérif'Paie PNC · lecture des documents Air France (EP4/EP5 et bulletin de paie)
+ * Tout se passe dans le navigateur (pdf.js) : aucun envoi.
+ * Les colonnes sont repérées par la position des en-têtes, ce qui tolère les cases vides. */
+(function (root) {
+  "use strict";
+
+  const MOIS = ["JANVIER", "FEVRIER", "MARS", "AVRIL", "MAI", "JUIN", "JUILLET", "AOUT", "SEPTEMBRE", "OCTOBRE", "NOVEMBRE", "DECEMBRE"];
+  const sansAccent = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
+
+  /* Nombres : EP4 au format « 1,234.56 », bulletin au format « 1 234,56 » */
+  function nbEN(s) {
+    if (s === undefined || s === null) return null;
+    const t = String(s).replace(/,/g, "").replace(/\s/g, "");
+    if (!/^-?\d+(\.\d+)?$/.test(t)) return null;
+    return Number(t);
+  }
+  function nbFR(s) {
+    if (s === undefined || s === null) return null;
+    let t = String(s).replace(/[€\s  ]/g, "");
+    if (!/^-?\d+(,\d+)?-?$/.test(t)) return null;
+    const neg = t.endsWith("-"); t = t.replace(/-$/, "").replace(",", ".");
+    const x = Number(t); return neg ? -x : x;
+  }
+
+  /* Fragments pdf.js → cellules {u: position dans le sens de lecture, v: position de ligne, w, s} (pages pivotées comprises) */
+  function cellules(items) {
+    return items.filter(i => i.str && i.str.trim()).map(i => {
+      const [a, b, , , e, f] = i.transform;
+      let u, v;
+      if (Math.abs(b) > Math.abs(a)) { if (b > 0) { u = f; v = e; } else { u = -f; v = -e; } }
+      else { u = e; v = -f; }
+      return { u, v, w: i.width || 0, s: i.str.replace(/\s+/g, " ").trim() };
+    });
+  }
+  function enLignes(cells, tol = 2.5) {
+    const tri = [...cells].sort((p, q) => p.v - q.v || p.u - q.u), lignes = [];
+    for (const c of tri) {
+      const der = lignes[lignes.length - 1];
+      if (der && Math.abs(der.v - c.v) <= tol) der.c.push(c); else lignes.push({ v: c.v, c: [c] });
+    }
+    lignes.forEach(l => { l.c.sort((p, q) => p.u - q.u); l.texte = l.c.map(c => c.s).join(" "); });
+    return lignes;
+  }
+  const centre = c => c.u + c.w / 2;
+
+  /* En-têtes → colonnes. `cles` : libellé → clé, ou liste de clés pour les libellés répétés (dans l'ordre de lecture). */
+  function colonnes(lignesEntete, cles) {
+    const vus = {}, cols = [];
+    const toutes = lignesEntete.flatMap(l => l.c).sort((p, q) => p.u - q.u);
+    for (const c of toutes) {
+      const k = cles[c.s];
+      if (k === undefined) continue;
+      const n = vus[c.s] = (vus[c.s] || 0) + 1;
+      const cle = Array.isArray(k) ? k[n - 1] : (n === 1 ? k : null);
+      if (cle) cols.push({ cle, u: c.u });
+    }
+    return cols.sort((p, q) => p.u - q.u);
+  }
+  function affecter(cols, cells) {
+    const o = {};
+    for (const c of cells) {
+      const x = centre(c);
+      let col = null;
+      for (const k of cols) if (k.u <= x + 1) col = k;
+      if (col && o[col.cle] === undefined) o[col.cle] = c.s;
+    }
+    return o;
+  }
+
+  /* ---------------- EP4 / EP5 ---------------- */
+  const CLES_HORAIRE = { "Nat": "nat", "N°": "ligne", "Type": "type", "Immat": "immat", "SAB": "sab", "Esc.": ["escDep", "escArr"],
+    "Réal": ["reelDep", "reelArr", "tvReel"], "Prog": ["progDep", "progArr", "tvProg"], "V.ref": "vref", "TSV": "tsv", "T.A": "ta", "Tps": "nuit" };
+  const CLES_DECOMPTE = { "Date": "date", "N°": "vol", "Type": "type", "Sit. à": "sab", "Départ": "dep", "Arrivée": "arr", "HV real": "hvReel",
+    "Tme": "tme", "CMT": "cmt", "HV": ["hv100", "hv100r"], "HCV": "hcv", "HCT": "hct", "HCA": "hca", "H1": "h1", "H2/HC": "h2",
+    "HCV(r)": "hcvr", "H1(r)": "h1r", "H2(r) /": "h2r", "PV Sol /": "pvVol", "PV Nuit": "pvNuit", "PV VLD": "pvVld" };
+  const CLES_TOTAUX = { "H2/HC": "hc", "H2(r) / HC(r)": "hcr", "PV Sol / Vol": "pv", "PV Nuit": "pvNuit", "PV VLD": "pvVld" };
+  const CLES_FRAIS = { "N°": "ligne", "SAB": "sab", "Esc": ["escDep", "escArr"], "Horaires locaux": ["hDep", "hArr"], "Dec": ["decDep", "decArr"],
+    "Pdéj": ["pdjDep", "pdjArr"], "IR": ["irDep", "irArr"], "MF": ["mfDep", "mfArr"], "Total Indem": "total", "Type": "transport",
+    "km": "km", "Mt Dec": "mtDec", "Exonéré": ["exo", "nonExo"] };
+  const NUM_DEC = ["hvReel", "tme", "cmt", "hv100", "hcv", "hct", "hca", "h1", "h2", "hv100r", "hcvr", "h1r", "h2r", "pvVol", "pvNuit", "pvVld"];
+
+  function entete(lignes) {
+    const iH = lignes.findIndex(l => l.c.some(c => c.s === "Matricule") && l.c.some(c => c.s === "Mois"));
+    if (iH < 0) return {};
+    const h = lignes[iH], val = lignes[iH + 1] || { c: [] }, o = {};
+    const hs = h.c.map(c => ({ cle: sansAccent(c.s).toLowerCase(), u: c.u }));
+    for (const c of val.c) {
+      let k = null; for (const x of hs) if (x.u <= centre(c) + 15) k = x;
+      if (k) o[k.cle] = o[k.cle] ? o[k.cle] + " " + c.s : c.s;
+    }
+    const m = sansAccent(val.texte).match(new RegExp("(" + MOIS.join("|") + ")\\s+(\\d{4})"));
+    return { nom: o.nom, prenom: o.prenom, matricule: o.matricule, base: o.base, specialite: o.specialite, libelle: o.libelle,
+      ym: m ? `${m[2]}-${String(MOIS.indexOf(m[1]) + 1).padStart(2, "0")}` : null };
+  }
+
+  function horaire(lignes, res) {
+    const estVol = l => l.c.some(c => /^\d{1,2} \| \d{1,2}[.:]\d{2}$/.test(c.s)) && !/^Activit/.test(l.c[0].s);
+    const i0 = lignes.findIndex(l => estVol(l) || /^Activit/.test(l.c[0].s));
+    if (i0 < 0) return;
+    const iTitre = lignes.findIndex(l => /FEUILLE HORAIRE/.test(l.texte));
+    const cols = colonnes(lignes.slice(iTitre + 1, i0).filter(l => !l.c.some(c => c.s === "Matricule")), CLES_HORAIRE);
+    for (const l of lignes.slice(i0)) {
+      if (/^Activit/.test(l.c[0].s)) {
+        const t = l.c.map(c => c.s), heures = t.filter(s => /\|/.test(s));
+        const typ = (t.find(s => /^Type /.test(s)) || "").replace(/^Type /, "");
+        const iCode = t.indexOf("Code");
+        res.activites.push({ type: typ, code: iCode >= 0 ? t[iCode + 1] : "", debut: heures[0] || "", fin: heures[1] || "" });
+      } else if (estVol(l)) {
+        const o = affecter(cols, l.c);
+        const v = { ligne: o.ligne, type: o.type, sab: o.sab, dep: o.escDep, arr: o.escArr, reelDep: o.reelDep, reelArr: o.reelArr };
+        for (const k of ["tvReel", "tvProg", "vref", "tsv", "ta", "nuit"]) v[k] = nbEN(o[k]);
+        res.vols.push(v);
+      }
+    }
+  }
+
+  function decompte(lignes, res) {
+    const estLigne = l => /^\d\d\/\d\d\/\d\d$/.test(l.c[0].s);
+    const i0 = lignes.findIndex(estLigne);
+    if (i0 >= 0) {
+      const iTitre = lignes.findIndex(l => /FEUILLE DE DECOMPTE/.test(l.texte));
+      const cols = colonnes(lignes.slice(iTitre + 1, i0).filter(l => !l.c.some(c => c.s === "Matricule")), CLES_DECOMPTE);
+      for (const l of lignes.slice(i0)) {
+        if (!estLigne(l)) continue;
+        const o = affecter(cols, l.c);
+        const r = { date: o.date, vol: o.vol, type: o.type, sab: o.sab, dep: o.dep, arr: o.arr };
+        for (const k of NUM_DEC) r[k] = nbEN(o[k]);
+        r.sol = r.hvReel === null && r.hv100r === null && r.h2r === null;
+        res.decompte.push(r);
+      }
+    }
+    // Totaux
+    const tout = lignes.map(l => l.texte).join(" ");
+    const lire = re => { const m = tout.match(re); return m ? nbEN(m[1]) : null; };
+    Object.assign(res.totaux, {
+      hsNb: lire(/HS nb : (-?[\d.,]+)/), nb30: lire(/Nb 30 ème : (-?[\d.,]+)/), totalPV: lire(/Total PV : (-?[\d.,]+)/),
+      seuilHS: lire(/Seuil HS : (-?[\d.,]+)/), hsCAC: lire(/HS CAC : (-?[\d.,]+)/), calculHS: lire(/Calcul HS : (-?[\d.,]+)/)
+    });
+    const iT = lignes.findIndex(l => l.c.some(c => c.s === "H2(r) / HC(r)"));
+    if (iT >= 0) {
+      const colsT = colonnes([lignes[iT]], CLES_TOTAUX);
+      const LIB = { "Vol": "vol", "Sol": "sol", "Rep": "rep", "E-learning": "elearning", "Total": "total" };
+      for (const l of lignes.slice(iT + 1)) {
+        const lab = l.c.find(c => LIB[c.s]);
+        if (!lab) continue;
+        const cle = LIB[lab.s];
+        const o = affecter(colsT, l.c.filter(c => c.u > lab.u && nbEN(c.s) !== null)), t = {};
+        for (const k in o) t[k] = nbEN(o[k]);
+        res.totaux[cle] = t;
+      }
+    }
+  }
+
+  function frais(lignes, res) {
+    const estLigne = l => /^\d{3,5}$/.test(l.c[0].s) || l.c[0].s === "Totaux" || /^[A-Z]{2,4}$/.test(l.c[0].s) && l.c.some(c => /\|/.test(c.s));
+    const i0 = lignes.findIndex(estLigne);
+    if (i0 < 0) return;
+    const iTitre = lignes.findIndex(l => /FRAIS DE DEPLACEMENT/.test(l.texte));
+    const cols = colonnes(lignes.slice(iTitre + 1, i0).filter(l => !l.c.some(c => c.s === "Matricule")), CLES_FRAIS);
+    const num = ["decDep", "pdjDep", "irDep", "mfDep", "decArr", "pdjArr", "irArr", "mfArr", "total", "km", "mtDec", "exo", "nonExo"];
+    for (const l of lignes.slice(i0)) {
+      if (!estLigne(l)) continue;
+      const o = affecter(cols, l.c), r = { ligne: l.c[0].s, transport: o.transport || "" };
+      for (const k of num) r[k] = nbEN(o[k]);
+      if (l.c[0].s === "Totaux") res.frais.totaux = r; else res.frais.lignes.push(r);
+    }
+  }
+
+  function ep5(lignes, res) {
+    const l = lignes.find(x => /Total Mensuel/.test(x.texte));
+    if (!l) return;
+    const n = l.c.map(c => nbEN(c.s)).filter(x => x !== null);
+    res.ep5 = { total: n[0] ?? null, jour: n[1] ?? null, nuit: n[2] ?? null };
+  }
+
+  function lireEP4(pages) {
+    const res = { type: "ep4", entete: {}, vols: [], activites: [], decompte: [], totaux: {}, frais: { lignes: [], totaux: {} }, ep5: null };
+    for (const items of pages) {
+      const lignes = enLignes(cellules(items), 2);
+      const t = lignes.map(l => l.texte).join("\n");
+      if (!res.entete.ym) res.entete = entete(lignes);
+      if (/FEUILLE HORAIRE/.test(t)) horaire(lignes, res);
+      else if (/FEUILLE DE DECOMPTE/.test(t)) decompte(lignes, res);
+      else if (/FRAIS DE DEPLACEMENT/.test(t)) frais(lignes, res);
+      else if (/CARNET DE VOL/.test(t)) ep5(lignes, res);
+    }
+    // Régime : forfait d'étape (référence + 30 min en LC, + 10 min en MC), sinon ratio PV/HC
+    const ecarts = res.decompte.filter(r => r.hv100r !== null).map((r, i) => {
+      const v = res.vols.filter(x => x.ligne === r.vol)[0]; return v && v.vref !== null ? r.hv100r - v.vref : null;
+    }).filter(x => x !== null);
+    if (ecarts.length) res.regime = ecarts.reduce((s, x) => s + x, 0) / ecarts.length > 0.33 ? "LC" : "MC";
+    else if (res.totaux.vol && res.totaux.vol.hcr) { const k = res.totaux.vol.pv / res.totaux.vol.hcr; res.regime = (Math.abs(k - 1.07) < 0.004 || Math.abs(k - 1.10) < 0.004) ? "LC" : "MC"; }
+    return res;
+  }
+
+  /* ---------------- Bulletin Air France ---------------- */
+  function lireBulletinAF(pages) {
+    const res = { type: "bulletin", format: "af", lignes: [], totaux: {}, infos: {}, observations: [], meta: {} };
+    let section = null, cols = null;
+    const colsDe = (l, noms) => noms.map(([lib, cle]) => { const c = l.c.find(x => x.s === lib); return c ? { cle, fin: c.u + c.w } : null; }).filter(Boolean);
+    const rangerFin = (cs, cells) => {
+      const o = {};
+      for (const c of cells) {
+        const fin = c.u + c.w; let best = null;
+        for (const k of cs) if (!best || Math.abs(k.fin - fin) < Math.abs(best.fin - fin)) best = k;
+        if (best && o[best.cle] === undefined) o[best.cle] = c.s;
+      }
+      return o;
+    };
+    pages.forEach((items, ip) => {
+      const lignes = enLignes(cellules(items), 2.5);
+      const tout = lignes.map(l => l.texte).join("\n");
+      const per = tout.match(/PERIODE DU (\d\d)\/(\d\d)\/(\d{4})/);
+      if (per && !res.meta.ymPaie) res.meta.ymPaie = `${per[3]}-${per[2]}`;
+      const paye = tout.match(/PAYE LE : (\d\d\/\d\d\/\d{4})/); if (paye) res.meta.payeLe = paye[1];
+      if (ip === 0) {
+        // Emploi, niveau, échelon, contrat, taux d'activité
+        const lh = lignes.find(l => l.c.some(c => c.s === "EMPLOI / SPECIALITE"));
+        if (lh) {
+          const repere = lab => (lignes.flatMap(l => l.c).find(c => c.s === lab) || {}).u;
+          const lv = lignes.find(l => l.v > lh.v && l.v - lh.v < 30 && l.c.some(c => /^[A-Z][A-Z /'-]{3,}$/.test(c.s) && Math.abs(c.u - repere("EMPLOI / SPECIALITE")) < 40));
+          if (lv) {
+            const pres = u => (lv.c.find(c => u !== undefined && Math.abs(centre(c) - u) < 25) || {}).s;
+            const cEmploi = lv.c.find(c => Math.abs(c.u - repere("EMPLOI / SPECIALITE")) < 40);
+            res.meta.emploi = cEmploi ? cEmploi.s : "";
+            const ccl = lignes.flatMap(l => l.c).find(c => c.s === "NIVEAU"), cech = lignes.flatMap(l => l.c).find(c => c.s === "ECH. (PN)"), cct = lignes.flatMap(l => l.c).find(c => c.s === "CONTRAT");
+            res.meta.niveau = ccl ? pres(centre(ccl)) : ""; res.meta.echelon = cech ? pres(centre(cech)) : ""; res.meta.contrat = cct ? pres(centre(cct)) : "";
+          }
+          const lt = lignes.find(l => l.c.some(c => c.s === "D'ACTIVITE"));
+          const ct = lt && lt.c.find(c => /^\d{2,3}$/.test(c.s)); res.meta.tauxActivite = ct ? Number(ct.s) : 100;
+        }
+        // Observations (congés et absences)
+        const io = lignes.findIndex(l => l.c.some(c => c.s === "OBSERVATIONS :"));
+        if (io >= 0) for (const l of lignes.slice(io, io + 8)) for (const c of l.c) {
+          const m = c.s.match(/^(\d\d)-(\d\d)-(\d{4}) (\d\d)-(\d\d)-(\d{4}) (.+)$/);
+          if (m) res.observations.push({ du: `${m[3]}-${m[2]}-${m[1]}`, au: `${m[6]}-${m[5]}-${m[4]}`, libelle: m[7] });
+        }
+      }
+      for (const l of lignes) {
+        const t = l.texte, T = sansAccent(t);
+        if (l.c.some(c => c.s === "Éléments de revenu brut")) { section = "brut"; cols = colsDe(l, [["Quantité", "nombre"], ["Valeur unitaire", "taux"], ["Montant", "montant"]]); continue; }
+        if (/Cotisations et contributions sociales obligatoires|Autres cotisations et contributions sociales/.test(t)) { section = "cotis"; cols = null; continue; }
+        if (/^Autres éléments de paie/.test(t)) { section = "autres"; cols = colsDe(l, [["Quantité", "nombre"], ["Valeur unitaire", "taux"], ["Montant", "montant"]]); continue; }
+        if (/^COMMENTAIRES/.test(T)) { section = "comment"; continue; }
+        const nums = l.c.map(c => nbFR(c.s)).filter(x => x !== null);
+        if (/^TOTAL BRUT/.test(T)) { res.totaux.brut = nums[nums.length - 1]; section = null; continue; }
+        if (/^TOTAL DES COTISATIONS/.test(T)) { res.totaux.cotisations = nums[0]; res.totaux.cotisationsEmployeur = nums[1]; section = null; continue; }
+        if (/MONTANT NET SOCIAL/.test(T)) { res.totaux.netSocial = nums[0]; continue; }
+        if (/^NET BULLETIN/.test(T)) { res.totaux.netBulletin = nums[nums.length - 1]; continue; }
+        if (/NET A PAYER AVANT IMPOT/.test(T)) { res.totaux.netAvantImpot = nums[nums.length - 1]; section = null; continue; }
+        if (/IMPOT SUR LE REVENU PRELEVE A LA SOURCE/.test(T) && !/TOTAUX/.test(T)) { res.totaux.pas = nums[nums.length - 1]; continue; }
+        if (/^MENSUEL/.test(T)) {
+          const hdr = lignes.find(x => x.c.some(c => c.s === "Net à payer au salarié"));
+          const hNet = hdr && hdr.c.find(c => c.s === "Net à payer au salarié");
+          const cNet = hNet && l.c.filter(c => nbFR(c.s) !== null).sort((p, q) => Math.abs(centre(p) - centre(hNet)) - Math.abs(centre(q) - centre(hNet)))[0];
+          if (cNet) res.totaux.netPaye = nbFR(cNet.s);
+          const vals = l.c.filter(c => nbFR(c.s) !== null);
+          if (vals[0]) res.totaux.brutSS = nbFR(vals[0].s);
+          continue;
+        }
+        if (section === "brut" || section === "autres" || section === "comment") {
+          const code = l.c.filter(c => c.u < 65).map(c => c.s).join(" ");
+          const lib = l.c.filter(c => c.u >= 65 && nbFR(c.s) === null && /[A-Za-zÀ-ÿ]/.test(c.s)).map(c => c.s).join(" ");
+          const valeurs = l.c.filter(c => c.u >= 65 && nbFR(c.s) !== null);
+          if (!lib || !valeurs.length) continue;
+          if (section === "comment") {
+            const v = nbFR(valeurs[valeurs.length - 1].s), L = sansAccent(lib);
+            if (/TAUX INDIVIDUEL PRIME DE VOL/.test(L)) res.infos.pvei = v;
+            else if (/HEURES CREDITEES/.test(L)) res.infos.hcM1 = v;
+            else if (/DECOUCHER/.test(L)) res.infos.decouchers = (res.infos.decouchers || 0) + v;
+            else if (/BRUT FISCAL/.test(L)) res.infos.brutFiscal = v;
+            else (res.infos.autres = res.infos.autres || []).push({ libelle: lib, code, valeur: v });
+            continue;
+          }
+          const o = cols && cols.length ? rangerFin(cols, valeurs) : {};
+          if (!cols || !cols.length) { const v = valeurs.map(c => c.s); o.montant = v[v.length - 1]; if (v.length === 3) { o.nombre = v[0]; o.taux = v[1]; } }
+          res.lignes.push({ code, libelle: lib, nombre: o.nombre || "", taux: o.taux || "", montant: o.montant || "", section });
+        }
+      }
+    });
+    return res;
+  }
+
+  function detecter(pages) {
+    const t = pages.map(items => items.map(i => i.str).join(" ")).join(" ");
+    if (/FEUILLE (HORAIRE|DE DECOMPTE) D'ACTIVITE|CARNET DE VOL - EP5|NAVIGANT EP4/.test(t)) return "ep4";
+    if (/BULLETIN DE PAIE/.test(t) && /Éléments de revenu brut/.test(t)) return "bulletin-af";
+    return "autre";
+  }
+
+  async function pagesPDF(fichier) {
+    const lib = root.pdfjsLib;
+    if (!lib) throw new Error("Lecteur PDF indisponible");
+    lib.GlobalWorkerOptions.workerSrc = "vendor/pdf.worker.min.js";
+    const doc = await lib.getDocument({ data: await fichier.arrayBuffer(), isEvalSupported: false }).promise;
+    const pages = [];
+    for (let i = 1; i <= doc.numPages; i++) pages.push((await (await doc.getPage(i)).getTextContent()).items);
+    return pages;
+  }
+
+  /* Point d'entrée : lit un PDF et renvoie { type: "ep4" | "bulletin", ... } */
+  async function lireDocument(fichier) {
+    const pages = await pagesPDF(fichier);
+    if (pages.reduce((s, p) => s + p.length, 0) < 5) return { type: "scan" };
+    const genre = detecter(pages);
+    if (genre === "ep4") return lireEP4(pages);
+    if (genre === "bulletin-af") return lireBulletinAF(pages);
+    const g = root.ImportPDF ? root.ImportPDF.analyser(pages) : { lignes: [], totaux: {} };
+    return { type: "bulletin", format: "autre", lignes: g.lignes, totaux: g.totaux, infos: {}, observations: [], meta: {} };
+  }
+
+  const API = { lireDocument, lireEP4, lireBulletinAF, detecter, cellules, enLignes, nbEN, nbFR };
+  if (typeof module !== "undefined" && module.exports) module.exports = API; else root.ImportAF = API;
+})(typeof window !== "undefined" ? window : globalThis);
