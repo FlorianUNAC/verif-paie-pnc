@@ -21,7 +21,7 @@ Les documents ne quittent jamais l'appareil et ne sont pas conservés dans le d�
 
 ## Document pour la gestion paie
 
-À l'étape « Résultat », l'outil génère un PDF à la charte UNAC (jsPDF, dans le navigateur) :
+À l'étape « Résultat », l'outil génère un PDF dans la charte UNAC des visuels de Yanis (jsPDF, dans le navigateur) : fond gris, bandeaux framboise en aplat, titres Novotype (Medium pour le mot principal, Regular pour le complément) convertis en contours, textes SFR, pastilles de statut, prénom en gras et nom en normal, sans italique.
 
 - **Rapport de conformité** si tout est conforme : synthèse, tableau de tous les contrôles avec leurs références, recalcul de l'EP4 vol par vol.
 - **Demande de régularisation** s'il y a un écart : courrier au nom du PNC adressé au service gestion PNC (EasyRH), tableau des écarts (attendu, payé, montant, référence de l'accord), points à confirmer, rappel de la prescription de 3 ans (art. L3245-1 du Code du travail), zone de signature ; annexes : détail des contrôles et recalcul de l'EP4.
@@ -60,7 +60,7 @@ Les tests tournent à chaque envoi sur GitHub (Actions). Les barèmes sont daté
 | Heures créditées (mode rotation) | Par service de vol H1 = sup(Hcv ; Hct), par rotation H2 = sup(Hca ; ΣH1). Hcv = Σ temps de vol × Cmt + MEP/2 (réf. + 10 min MC / + 30 min LC pour la rémunération) ; Hct = TSV / 1,64 (MC, TSV mini 5,74 h) ou / 1,75 (LC, TSV mini 7 h) ; Hca = 4 HC par jour (MC) ou TA × 5/24 (LC) ; Cmt = sup(70 / (21 Tme + 30) ; 1). Sol : 4 HC par jour, 2 par demi-journée, 3 par réserve non déclenchée, e-learning à 70 %. |
 | Immobilisations sol | Chaque activité sol de l'EP4 (stage, visite médicale, immobilisation sur ordre…) : 4 HC par journée, 2 par demi-journée, × coefficient ; total « Sol » de l'EP4 cohérent ; activités sans heures créditées listées. |
 | Délégation (représentants du personnel) | Ligne « Rep » de l'EP4 : 4 HC rémunérées par jour de déprogrammation (2 par demi-journée) × coefficient ; prime journée FRP/MRP = nombre de jours (43,07 € au 1er mars 2023, revalorisée avec les augmentations générales : 45,04 € en 2026) ; garantie mensuelle de rémunération à partir de 3 jours dans le mois (référence : moyenne des PNC à 100 % de même emploi et base, non publiée) ; congé de formation syndicale (CFESS) : maintien de la rémunération. |
-| Indemnités kilométriques | Trajets liés aux vols (IND. TRANSPORT EXO) = km des étapes de l'EP4 ; journées sol et délégation (INDEMNITE VOITURE LIEE AU COURRIER, ex-IND. TRANSPORT) = km des journées sol de l'EP4 + un aller-retour domicile–base par jour de délégation, × 0,3837 €/km. |
+| Indemnités kilométriques | Trajets liés aux vols (IND. TRANSPORT EXO) = km des étapes de l'EP4 ; journées sol et délégation (INDEMNITE VOITURE LIEE AU COURRIER, ex-IND. TRANSPORT) = km des journées sol de l'EP4 + un aller-retour domicile–base par jour de délégation, × 0,3837 €/km (0,4221 €/km du 1er décembre 2026 au 31 mai 2027, mesure transitoire). |
 | Arrêt maladie | Jours d'arrêt du mois, carence de 3 jours (sauf prolongation et accident du travail), cumul de l'année civile (maintien du salaire Air France 180 jours, sortie des effectifs PNC au-delà de 90 jours). IJ = 50 % du brut des 3 mois ÷ 91,25, plafonnée à 1,4 Smic selon la date de début de l'arrêt (41,47 € jusqu'au 31/01/2026, 41,95 € à partir du 01/02/2026, 42,97 € à partir du 01/07/2026) ; CSG 6,2 % et CRDS 0,5 % arrondies par jour. Retenue d'IJ sur le bulletin = IJ du relevé pour le mois (brutes ou nettes) ; retenue supérieure aux IJ versées = écart. |
 | Éléments fixes | Traitement fixe (réduit d'1/30e par jour non payé), prime de fonction CC/CCP (barème au 1er octobre 2026), prime HST/STW déclenché CC (20 € par HCV). |
 | Congés, maladie | Nombre de jours SGMM, estimation au 1/30e (fixe + moyenne des PV sur 12 mois) ; rappel du maintien maladie. |
@@ -78,7 +78,8 @@ Sources : Accord collectif PNC 2023-2028, chapitre B ; Accord PNC « conditions 
 - `js/rapport-pdf.js` : génération des PDF (rapport de conformité, demande de régularisation ou de précisions, bilan sur plusieurs mois).
 - `img/` : pictos et logotype vectoriels (le logotype Novotype est converti en contours : aucun fichier de police publié).
 - `vendor/` : pdf.js 3.11 (Mozilla, licence Apache 2.0), jsPDF 2.5 et jsPDF-AutoTable 3.8 (licence MIT).
-- `polices/` : sous-ensembles des polices de la charte ; `x-complement-*` : Inter (SIL OFL 1.1).
+- `polices/` : sous-ensembles des polices de la charte (`pdf-*.ttf` pour les PDF) ; `x-complement-*` : Inter (SIL OFL 1.1).
+- `js/titres-pdf.js` : titres des PDF en Novotype convertis en contours (seules ces expressions, aucun fichier de police).
 
 ## À faire
 

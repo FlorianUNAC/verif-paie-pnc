@@ -26,7 +26,7 @@
       hcJour: 4, hcDemiJour: 2, seuilGarantie: 3,          // 4 HC rémunérées par jour de déprogrammation ; garantie à partir de 3 jours
       primeJour: [["2023-03", 43.07], ["2026-03", 44.59], ["2026-04", 45.04]]  // prime uniforme par jour (moitié par demi-journée), revalorisée avec les AG
     },
-    tauxKm: 0.3837,
+    tauxKm: [["2000-01", 0.3837], ["2026-12", 0.4221], ["2027-06", 0.3837]],   // €/km domicile - base par mois d'activité ; +10 % du 1er décembre 2026 au 31 mai 2027 (mesure transitoire)
     ij: {                                                // indemnités journalières maladie (CSS art. R323-1, R323-4, R323-5)
       taux: 0.5, diviseur: 91.25, carence: 3, csg: 0.062, crds: 0.005, csgCrds: 0.067,
       plafonds: [["2025-04-01", 41.47], ["2026-02-01", 41.95], ["2026-07-01", 42.97]],   // 1,4 Smic, selon la date de début de l'arrêt
@@ -607,7 +607,7 @@
       if (kmSol || jDeleg || ltrSol.length) {
         const nbTrajets = Math.ceil(jDeleg - 1e-9), kmDeleg = jDeleg && kmJour ? nbTrajets * kmJour : 0;
         const attKm = kmSol + kmDeleg, km = somme(ltrSol, "nombre");
-        const tx = (ltrSol.length && val(ltrSol[0], "taux")) || (ltr.length && val(ltr[0], "taux")) || REGLES.tauxKm;
+        const tx = (ltrSol.length && val(ltrSol[0], "taux")) || (ltr.length && val(ltr[0], "taux")) || REGLES.tauxKm.filter(([d]) => d <= (ymEP4 || p.ymActivite || "")).pop()[1];
         const incertain = (jDeleg && !kmJour) || Math.abs(jDeleg - nbTrajets) > 0.01;
         const part = [];
         if (kmLignesSol.length) part.push(`Journées sol avec trajet sur l'EP4 : ${kmLignesSol.map(x => `${x.ligne} ${fmtN(x.km)} km`).join(", ")}`);
