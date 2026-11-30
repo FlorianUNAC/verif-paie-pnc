@@ -110,7 +110,7 @@
     $("#bloc-ccdecl").hidden = pr.fonction !== "HST";
     const ref = VP.primeFonctionReference(pr.fonction, pr.regime, pr.classe, ymPaie());
     if (cadre && ref !== null && !pr.primeManuelle) { pr.primeFonction = String(ref).replace(".", ","); $("#primeFonction").value = pr.primeFonction; }
-    $("#aide-prime").textContent = ref !== null ? `Barème au 1er octobre 2026 : ${VP.fmtE(ref)}.` : "Montant de la ligne prime de fonction de votre bulletin.";
+    $("#aide-prime").textContent = ref !== null ? `Barème au 1er octobre 2026 : ${VP.fmtE(ref)}.` : "Montant de la ligne prime de fonction du bulletin.";
     const coef = VP.coefPVHC(pr.regime, ymActivite());
     $("#note-mois").innerHTML = `Vous contrôlez les éléments fixes de <b>${nomMois(ymPaie())}</b> et les primes de vol et heures sup de l'activité de <b>${nomMois(ymActivite())}</b>. Coefficient applicable : <b>1 HC = ${VP.fmtC(coef)} PV</b> (${pr.regime === "MC" ? "moyen" : "long"}-courrier).`;
     $("#titre-activite").textContent = "activité de " + nomMois(ymActivite());
@@ -262,7 +262,7 @@
   /* ---------- Bulletin ---------- */
   function rendreLignes() {
     const tb = $("#lignes");
-    if (!etat.bulletin.lignes.length) { tb.innerHTML = `<tr><td colspan="6"><div class="vide">Aucune ligne. Importez votre PDF ou ajoutez les lignes avec les boutons ci-dessous.</div></td></tr>`; return; }
+    if (!etat.bulletin.lignes.length) { tb.innerHTML = `<tr><td colspan="6"><div class="vide">Aucune ligne. Importez le PDF ou ajoutez les lignes avec les boutons ci-dessous.</div></td></tr>`; return; }
     tb.innerHTML = etat.bulletin.lignes.map((l, i) => `<tr data-l="${i}">
       <td><input data-k="libelle" value="${esc(l.libelle)}" placeholder="Libellé"></td>
       <td><select data-k="type">${Object.entries(TYPES).map(([k, v]) => `<option value="${k}" ${k === l.type ? "selected" : ""}>${v}</option>`).join("")}</select></td>
@@ -345,7 +345,11 @@
 
   function appliquerEP4(e) {
     etat.activite.ep4 = e; etat.activite.mode = "ep4";
-    const id = etat.profil.identite = etat.profil.identite || {}, h = e.entete || {};
+    const h = e.entete || {}, id0 = etat.profil.identite || {};
+    // EP4 d'un autre adhérent que celui en cours : on repart de l'identité de l'EP4
+    const autre = h.matricule && id0.matricule ? String(h.matricule).replace(/\D/g, "") !== String(id0.matricule).replace(/\D/g, "")
+      : (h.nom && id0.nom && norm(h.nom) !== norm(id0.nom));
+    const id = etat.profil.identite = autre ? {} : id0;
     const cap = x => String(x || "").toLowerCase().replace(/(^|[\s-])\S/g, c => c.toUpperCase());
     if (!id.nom && h.nom) id.nom = String(h.nom).toUpperCase();
     if (!id.prenom && h.prenom) id.prenom = cap(h.prenom);
@@ -411,7 +415,7 @@
     const box = $("#mode-ep4"), e = etat.activite.ep4;
     if (etat.activite.mode !== "ep4") { box.innerHTML = ""; return; }
     if (!e) {
-      box.innerHTML = `<label class="depot" id="depot-ep4"><img src="img/calendrier.svg" alt=""><span><b>Déposer mon EP4</b><small>PDF « EP4/EP5 » du mois d'activité · lu sur votre appareil</small></span><input type="file" id="fichier-ep4" accept="application/pdf,.pdf" hidden></label><div class="msg-import" id="msg-ep4"></div>`;
+      box.innerHTML = `<label class="depot" id="depot-ep4"><img src="img/calendrier.svg" alt=""><span><b>Déposer l'EP4</b><small>PDF « EP4/EP5 » du mois d'activité · lu sur cet appareil</small></span><input type="file" id="fichier-ep4" accept="application/pdf,.pdf" hidden></label><div class="msg-import" id="msg-ep4"></div>`;
       brancherDepot($("#depot-ep4"), $("#fichier-ep4"), "#msg-ep4");
       return;
     }
@@ -462,9 +466,9 @@
     const manque = s.enDefaveur > 0;
     $("#synthese").innerHTML = `
       <div class="tuile principale"><img src="img/${manque ? "reclamation" : "pieces"}.svg" alt=""><div>
-        <span>${manque ? "Écart estimé en votre défaveur" : (s.enFaveur ? "Écart estimé en votre faveur" : (s.ecarts ? "Points à signaler" : "Résultat du contrôle"))}</span>
+        <span>${manque ? "Écart estimé en défaveur de l'adhérent" : (s.enFaveur ? "Écart estimé en faveur de l'adhérent" : (s.ecarts ? "Points à signaler" : "Résultat du contrôle"))}</span>
         <b>${manque ? VP.fmtE(s.enDefaveur) : (s.enFaveur ? VP.fmtE(s.enFaveur) : (s.ecarts ? s.ecarts + " écart(s)" : "Aucun écart"))}</b>
-        ${manque && s.enFaveur ? `<span>et ${VP.fmtE(s.enFaveur)} en votre faveur</span>` : ""}</div></div>
+        ${manque && s.enFaveur ? `<span>et ${VP.fmtE(s.enFaveur)} en sa faveur</span>` : ""}</div></div>
       <div class="tuile ok"><b>${s.ok}</b><span>point(s) conforme(s)</span></div>
       <div class="tuile ecart"><b>${s.ecarts}</b><span>écart(s)</span></div>
       <div class="tuile verif"><b>${s.verif}</b><span>à vérifier</span></div>`;
@@ -476,7 +480,7 @@
         <div><h4>${esc(r.titre)}</h4>${r.detail ? `<p>${esc(r.detail)}</p>` : ""}</div>
         ${r.statut === "ecart" && r.impact ? `<span class="imp">${r.impact > 0 ? "+" : "−"}${VP.fmtE(Math.abs(r.impact))}${r.estime ? `<span class="est">estimation</span>` : ""}</span>` : ""}
       </div>`).join("")).join("")
-      : `<div class="carte vide">Renseignez votre profil, votre activité et votre bulletin pour lancer le contrôle.</div>`;
+      : `<div class="carte vide">Renseignez le profil, l'activité et le bulletin de l'adhérent pour lancer le contrôle.</div>`;
 
     $("#reclam").value = messageReclamation(v);
     $("#imp-sous").textContent = `Bulletin de ${nomMois(ymPaie())} · activité de ${nomMois(ymActivite())} · ${A.regime} · ${etat.profil.fonction === "HST" ? "HST/STW" : etat.profil.fonction} · contrôle du ${new Date().toLocaleDateString("fr-FR")}`;
@@ -485,14 +489,17 @@
     const genre = nbE ? "regul" : (nbV ? "precisions" : "conforme");
     const bd = $("#bloc-doc"); bd.classList.toggle("conforme", genre === "conforme"); bd.classList.toggle("ecart", genre !== "conforme");
     $("#doc-picto").src = genre === "conforme" ? "img/pieces.svg" : "img/reclamation.svg";
-    $("#doc-titre").textContent = genre === "conforme" ? "Rapport de conformité" : genre === "regul" ? "Demande de régularisation" : "Demande de précisions";
+    $("#doc-titre").textContent = "Documents pour l'adhérent";
+    const demande = genre === "regul" ? "demande de régularisation" : "demande de précisions";
     $("#doc-aide").innerHTML = genre === "conforme"
-      ? "Votre bulletin est conforme. Téléchargez le rapport de contrôle pour vos archives : il liste chaque contrôle et, avec l'EP4, le recalcul vol par vol."
-      : genre === "regul"
-        ? `Téléchargez la demande de régularisation : courrier à votre nom avec le tableau des écarts (attendu, payé, montant), les références de l'accord et le détail des contrôles en annexe. <b>Signez-la</b> et joignez-la dans EasyRH avec le bulletin${etat.activite.ep4 ? " et l'EP4" : ""}.`
-        : "Téléchargez la demande de précisions : courrier à votre nom listant les points à faire confirmer par la gestion PNC, avec le détail des contrôles en annexe.";
-    $("#pdf-libelle").textContent = genre === "conforme" ? "Télécharger le rapport de conformité (PDF)" : genre === "regul" ? "Télécharger la demande de régularisation (PDF)" : "Télécharger la demande de précisions (PDF)";
+      ? "Bulletin conforme. Téléchargez l'analyse à remettre à l'adhérent : rédigée à votre nom, elle présente le travail de vérification (vols rapprochés, lignes recalculées, points de l'accord contrôlés) et le détail de chaque point en annexe."
+      : `Téléchargez l'<b>analyse</b> à remettre à l'adhérent (rédigée à votre nom, avec les écarts et la suite à donner), puis la <b>${demande}</b> adressée à la gestion PNC${genre === "regul" ? " : tableau des écarts (attendu, payé, montant)" : ""}, références de l'accord et détail des vérifications en annexe.`;
+    $("#pdf-libelle").textContent = "Analyse pour l'adhérent (PDF)";
+    $("#courrier-libelle").textContent = genre === "regul" ? "Demande de régularisation (PDF)" : "Demande de précisions (PDF)";
+    $("#telecharger-courrier").hidden = genre === "conforme";
+    $("#choix-signataire").hidden = genre === "conforme";
     $("#bloc-reclam").hidden = genre === "conforme";
+    majSignataire();
     const pl = String((etat.bulletin.meta || {}).payeLe || "").match(/(\d\d)\/(\d\d)\/(\d{4})/);
     $("#delai-reclam").textContent = pl ? ` : pour ce bulletin payé le ${pl[0]}, jusqu'au ${pl[1]}/${pl[2]}/${+pl[3] + 3}` : ` : pour ce bulletin, jusqu'à fin ${nomMois(VP.ymAjoute(ymPaie(), 36))}`;
     $("#msg-pdf").textContent = "";
@@ -502,7 +509,28 @@
     const ec = v.resultats.filter(r => r.statut === "ecart"), ve = v.resultats.filter(r => r.statut === "verif");
     if (!ec.length && !ve.length) return "";
     const id = etat.profil.identite || {}, nom = [id.prenom, id.nom].filter(Boolean).join(" ");
-    const s = v.synthese, objet = ec.length ? "Demande de régularisation" : "Demande de précisions";
+    const s = v.synthese, objet = ec.length ? "Demande de régularisation" : "Demande de précisions", ep4 = !!etat.activite.ep4;
+    const liste = ec.concat(ve).map(r => `- ${r.titre}${r.impact ? ` (${VP.fmtE(Math.abs(r.impact))})` : ""}`).join("\n");
+    const del = delegueCourant();
+    if (signataire === "delegue" && del) {
+      const resume = ec.length
+        ? `${ec.length} écart${ec.length > 1 ? "s" : ""} pour un total de ${VP.fmtE(s.enDefaveur)} en sa défaveur${ve.length ? `, et ${ve.length} point${ve.length > 1 ? "s" : ""} à confirmer` : ""}`
+        : `${ve.length} point${ve.length > 1 ? "s" : ""} pour lesquels je vous demande confirmation`;
+      const mandat = (del.mandat || "Délégué UNAC").replace(/^./, x => x.toLowerCase());
+      return `Objet : ${objet} · bulletin de paie de ${nomMois(ymPaie())} de ${nom || "l'adhérent"}${id.matricule ? ` (matricule ${id.matricule})` : ""}
+
+Bonjour,
+
+En ma qualité de ${mandat}, j'accompagne ${nom || "l'adhérent"}${id.matricule ? ` (matricule ${id.matricule})` : ""} dans la vérification de son bulletin de paie de ${nomMois(ymPaie())}. Après rapprochement${ep4 ? ` avec son EP4 de ${nomMois(ymActivite())}` : ""} et recalcul selon l'accord collectif PNC 2023-2028, je relève ${resume} :
+${liste}
+
+Le détail des écarts, les références de l'accord et le détail des vérifications figurent dans le courrier joint, avec son bulletin${ep4 ? " et son EP4" : ""}. Je vous remercie de bien vouloir ${ec.length ? "procéder à la régularisation sur sa prochaine paie" : "me confirmer ces points"}.
+
+Cordialement,
+${[del.prenom, del.nom].filter(Boolean).join(" ")}
+${[del.mandat || "Délégué UNAC", del.tel].filter(Boolean).join(" · ")}
+`;
+    }
     const resume = ec.length
       ? `${ec.length} écart${ec.length > 1 ? "s" : ""} pour un total de ${VP.fmtE(s.enDefaveur)} en ma défaveur${ve.length ? `, et ${ve.length} point${ve.length > 1 ? "s" : ""} à confirmer` : ""}`
       : `${ve.length} point${ve.length > 1 ? "s" : ""} pour lesquels je vous demande confirmation`;
@@ -510,10 +538,10 @@
 
 Bonjour,
 
-Après contrôle de mon bulletin de paie de ${nomMois(ymPaie())}${etat.activite.ep4 ? ` au regard de mon EP4 de ${nomMois(ymActivite())}` : ""}, je relève ${resume} :
-${ec.concat(ve).map(r => `- ${r.titre}${r.impact ? ` (${VP.fmtE(Math.abs(r.impact))})` : ""}`).join("\n")}
+Après vérification de mon bulletin de paie de ${nomMois(ymPaie())}${ep4 ? ` au regard de mon EP4 de ${nomMois(ymActivite())}` : ""}, je relève ${resume} :
+${liste}
 
-Le détail des écarts, les références de l'accord collectif PNC 2023-2028 et le détail des contrôles figurent dans le document joint, avec mon bulletin${etat.activite.ep4 ? " et mon EP4" : ""}. Je vous remercie de bien vouloir ${ec.length ? "procéder à la régularisation sur ma prochaine paie" : "me confirmer ces points"}.
+Le détail des écarts, les références de l'accord collectif PNC 2023-2028 et le détail des vérifications figurent dans le courrier joint, avec mon bulletin${ep4 ? " et mon EP4" : ""}. Je vous remercie de bien vouloir ${ec.length ? "procéder à la régularisation sur ma prochaine paie" : "me confirmer ces points"}.
 
 Cordialement,
 ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
@@ -522,7 +550,7 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
 
   /* ---------- Exemple ---------- */
   function exemple() {
-    if ((etat.bulletin.lignes.length || etat.profil.tf) && !confirm("Remplacer vos saisies par un exemple fictif ?")) return;
+    if ((etat.bulletin.lignes.length || etat.profil.tf) && !confirm("Remplacer la saisie en cours par un exemple fictif ?")) return;
     Object.assign(etat.profil, { moisPaie: "11", anneePaie: "2026", regime: "MC", fonction: "HST", classe: "C2", tempsAlterne: "", tf: "2 150,00", pvei: "18,42", primeFonction: "", moyennePV12: "1 650,00", primeManuelle: false });
     etat.activite = { mode: "rapide", ep4: null, hcVolR: "68,40", hcVolD: "69,90", nuit: "6h30", vols10: "", joursSol: "1", demiJoursSol: "", reserves: "1", elearning: "", conges: "2", maladie: "", maladieLongue: false, at: "", inaptitude: "", sansSolde: "", joursNonPayesFixe: "", hcvCC: "", rotations: [] };
     etat.bulletin = { lignes: [
@@ -615,7 +643,7 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
     bloc.hidden = false;
     const s = resumeLot();
     $("#lot-synthese").innerHTML = `
-      <div class="tuile principale"><img src="img/${s.defaveur > 0 ? "reclamation" : "pieces"}.svg" alt=""><div><span>${s.defaveur > 0 ? "Écarts estimés en votre défaveur" : "Résultat sur la période"}</span><b>${s.defaveur > 0 ? VP.fmtE(s.defaveur) : (s.ecarts ? s.ecarts + " écart(s)" : "Aucun écart")}</b>${s.faveur ? `<span>et ${VP.fmtE(s.faveur)} en votre faveur</span>` : ""}</div></div>
+      <div class="tuile principale"><img src="img/${s.defaveur > 0 ? "reclamation" : "pieces"}.svg" alt=""><div><span>${s.defaveur > 0 ? "Écarts estimés en défaveur de l'adhérent" : "Résultat sur la période"}</span><b>${s.defaveur > 0 ? VP.fmtE(s.defaveur) : (s.ecarts ? s.ecarts + " écart(s)" : "Aucun écart")}</b>${s.faveur ? `<span>et ${VP.fmtE(s.faveur)} en sa faveur</span>` : ""}</div></div>
       <div class="tuile ok"><b>${s.conformes}<small> / ${s.mois}</small></b><span>mois conformes</span></div>
       <div class="tuile ecart"><b>${s.ecarts}</b><span>écart(s)</span></div>
       <div class="tuile verif"><b>${s.verif}</b><span>à vérifier</span></div>`;
@@ -657,8 +685,12 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
     const msg = $("#msg-lot");
     msg.textContent = "Préparation du document…";
     try {
-      const r = await window.RapportPDF.genererBilan({ lignes: lot.lignes, resume: resumeLot(), identite: etat.profil.identite || {}, nomMois });
-      msg.innerHTML = `<span style="color:var(--ok)">${esc(r.nom)} téléchargé.</span>`;
+      const C = lot.lignes.filter(l => l.bulletins.length), S = resumeLot();
+      const periode = C.length ? (C.length > 1 ? `${C[0].ymP}:${C[C.length - 1].ymP}` : C[0].ymP) : ymPaie();
+      const ref = refPour(periode);
+      const r = await window.RapportPDF.genererBilan({ lignes: lot.lignes, resume: S, identite: etat.profil.identite || {}, nomMois, delegue: delegueCourant(), signataire, ref: suiviPossible() ? ref : "" });
+      const ins = noterDossier({ ref, periode, resultat: S.ecarts ? "regul" : S.verif ? "precisions" : "conforme", ecarts: S.ecarts, verif: S.verif, montant: S.defaveur, doc: "bilan" });
+      msg.innerHTML = `<span style="color:var(--ok)">${esc(r.nom)} téléchargé.</span>${avertissementSuivi(ins)}`;
     } catch (e) { msg.innerHTML = `<span style="color:var(--ecart)">Création du PDF impossible (${esc(e.message || e)}).</span>`; }
   }
 
@@ -751,13 +783,13 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
     const R = AR.releve, manque = Math.max(0, AR.joursIndemnisables - R.jours), ijJ = R.jours ? R.journalier : AR.ijJour;
     const brut = ijJ ? R.brut + manque * ijJ : null, net = ijJ ? R.net + manque * VP.ijNetJour(ijJ) : null;
     const sourceIJ = R.jours ? (manque ? "relevé et estimation" : "relevé ameli") : (AR.ijEstime ? "plafond 1,4 Smic" : "50 % du brut ÷ 91,25");
-    box.innerHTML = `<div class="calc-arret"><h3>Mon calcul pour ${nomMois(ymActivite())}</h3><dl>
+    box.innerHTML = `<div class="calc-arret"><h3>Calcul pour ${nomMois(ymActivite())}</h3><dl>
       <dt>Jours d'arrêt dans le mois</dt><dd>${AR.joursArret}</dd>
       <dt>dont jours de carence (payés par Air France)</dt><dd>${AR.joursCarence}</dd>
       <dt>Jours indemnisés par la Sécurité sociale</dt><dd>${AR.joursIndemnisables}</dd>
       ${ijJ ? `<dt>IJ par jour (${sourceIJ})</dt><dd>${VP.fmtE(ijJ)}</dd><dt>IJ brutes du mois</dt><dd>${VP.fmtE(brut)}</dd><dt>IJ nettes (après CSG 6,2 % et CRDS 0,5 %)</dt><dd>${VP.fmtE(net)}</dd>` : `<dt>IJ par jour</dt><dd>relevé nécessaire</dd>`}
       <dt>Cumul d'arrêt depuis le 1er janvier</dt><dd>${AR.cumul} / ${VP.REGLES.ij.maintienJours} j</dd></dl>
-      <p class="note">Air France maintient votre salaire pendant l'arrêt (dans la limite de ${VP.REGLES.ij.maintienJours} jours par année civile) et déduit ensuite, en général sur le bulletin suivant, les IJ versées par la Sécurité sociale${brut ? ` : prévoyez une retenue d'environ ${VP.fmtE(brut)}` : ""}.${AR.cumul > VP.REGLES.ij.maintienJours ? " Au-delà de 180 jours, la prévoyance (AXA, gestion Vivinter) prend le relais." : ""}</p></div>`;
+      <p class="note">Air France maintient le salaire pendant l'arrêt (dans la limite de ${VP.REGLES.ij.maintienJours} jours par année civile) et déduit ensuite, en général sur le bulletin suivant, les IJ versées par la Sécurité sociale${brut ? ` : prévoyez une retenue d'environ ${VP.fmtE(brut)}` : ""}.${AR.cumul > VP.REGLES.ij.maintienJours ? " Au-delà de 180 jours, la prévoyance (AXA, gestion Vivinter) prend le relais." : ""}</p></div>`;
   }
   function lierArrets() {
     $("#ajout-arret").addEventListener("click", () => {
@@ -790,6 +822,263 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
     brancherDepot($("#depot-ij"), $("#fichiers-ij"), "#msg-ij");
   }
 
+  /* ---------- Délégués et suivi des dossiers (enregistrés sur cet appareil) ---------- */
+  const CLE_DELEGUES = "verifpaie:delegues", CLE_DELEGUE = "verifpaie:delegue", CLE_DOSSIERS = "verifpaie:dossiers", CLE_SIGNATAIRE = "verifpaie:signataire";
+  const STATUTS = ["Analyse remise", "Réclamation à envoyer", "Réclamation transmise", "Relance faite", "Régularisé", "Clos"];
+  const RESULTATS = { conforme: ["ok", "Conforme"], regul: ["ecart", "Écarts"], precisions: ["verif", "À confirmer"] };
+  const lireJSON = (k, def) => { try { const v = JSON.parse(localStorage.getItem(k) || "null"); return v ?? def; } catch (e) { return def; } };
+  const ecrireJSON = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } };
+  const norm = x => String(x || "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase().replace(/\s+/g, " ");
+  let delegues = lireJSON(CLE_DELEGUES, []), delegueId = lireJSON(CLE_DELEGUE, ""), dossiers = lireJSON(CLE_DOSSIERS, []), signataire = lireJSON(CLE_SIGNATAIRE, "adherent");
+  const refsEnAttente = {};
+  const idDelegue = d => norm(d.prenom) + "|" + norm(d.nom);
+  const nomDe = p => [p && p.prenom, p && p.nom].filter(Boolean).join(" ");
+  function delegueCourant() { return delegues.find(d => idDelegue(d) === delegueId) || null; }
+
+  // Tableau collé ou CSV (séparateur tabulation, point-virgule ou virgule ; guillemets gérés)
+  function lireTableau(txt) {
+    const lignes = String(txt || "").replace(/^﻿/, "").split(/\r?\n/).filter(l => l.trim());
+    if (!lignes.length) return [];
+    const l0 = lignes[0], n = c => (l0.match(new RegExp(c === "\t" ? "\\t" : c, "g")) || []).length;
+    const sep = n("\t") ? "\t" : (n(";") >= n(",") ? ";" : ",");
+    return lignes.map(l => {
+      const out = []; let cur = "", q = false;
+      for (let i = 0; i < l.length; i++) {
+        const ch = l[i];
+        if (q) { if (ch === '"' && l[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') q = false; else cur += ch; }
+        else if (ch === '"') q = true; else if (ch === sep) { out.push(cur.trim()); cur = ""; } else cur += ch;
+      }
+      out.push(cur.trim()); return out;
+    });
+  }
+  const csv = lignes => "﻿" + lignes.map(l => l.map(x => { const t = String(x ?? "").replace(/\r?\n/g, " / "); return /[;"]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; }).join(";")).join("\r\n");
+  function telecharger(nom, contenu) {
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([contenu], { type: "text/csv;charset=utf-8" })); a.download = nom;
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  }
+
+  /* Délégués */
+  function separerNom(t) {
+    const m = String(t || "").trim().split(/\s+/), maj = m.filter(x => x.length > 1 && x === x.toUpperCase() && /[A-Z]/.test(x));
+    if (maj.length && maj.length < m.length) return { prenom: m.filter(x => !maj.includes(x)).join(" "), nom: maj.join(" ") };
+    return { prenom: m[0] || "", nom: m.slice(1).join(" ") };
+  }
+  function importerDelegues(txt) {
+    const T = lireTableau(txt);
+    if (!T.length) return 0;
+    const h = T[0].map(norm), col = re => h.findIndex(x => re.test(x));
+    const iP = col(/^pre?nom|^first/), iN = h.findIndex((x, i) => i !== iP && /^nom|^name|^last/.test(x)), iM = col(/mandat|fonction|role|qualite/), iT = col(/tel|portable|mobile|phone/), iE = col(/mail|courriel/);
+    const entete = iP >= 0 || iN >= 0 || iT >= 0 || iE >= 0;
+    let n = 0;
+    for (const r of T.slice(entete ? 1 : 0)) {
+      let d;
+      if (entete) {
+        d = { prenom: iP >= 0 ? r[iP] : "", nom: iN >= 0 ? r[iN] : "", mandat: iM >= 0 ? r[iM] : "", tel: iT >= 0 ? r[iT] : "", email: iE >= 0 ? r[iE] : "" };
+        if (!d.prenom && d.nom && /\s/.test(d.nom)) Object.assign(d, separerNom(d.nom));
+      } else {
+        const reste = r.filter(Boolean);
+        d = { email: reste.find(x => /@/.test(x)) || "", tel: reste.find(x => /^[+\d][\d .-]{7,}$/.test(x)) || "" };
+        const txts = reste.filter(x => x !== d.email && x !== d.tel);
+        const estMandat = x => /d[ée]l[ée]gu|repr[ée]sentant|[ée]lue?\b|secr[ée]taire|tr[ée]sori|pr[ée]sident|unac|\bcse\b|\bds\b|\brs\b/i.test(x);
+        const noms = txts.filter(x => !estMandat(x));
+        if (noms.length === 1) Object.assign(d, separerNom(noms[0])); else Object.assign(d, { prenom: noms[0] || "", nom: noms.slice(1).join(" ") });
+        d.mandat = txts.filter(estMandat).join(" · ");
+      }
+      if (!d.prenom && !d.nom) continue;
+      d.nom = String(d.nom || "").toUpperCase();
+      const k = idDelegue(d), ex = delegues.find(x => idDelegue(x) === k);
+      if (ex) Object.keys(d).forEach(c => { if (d[c]) ex[c] = d[c]; }); else delegues.push(d);
+      n++;
+    }
+    delegues.sort((a, b) => norm(a.nom + " " + a.prenom).localeCompare(norm(b.nom + " " + b.prenom)));
+    ecrireJSON(CLE_DELEGUES, delegues);
+    rendreDelegues();
+    return n;
+  }
+  function rendreDelegues() {
+    const sel = $("#delegue-choix"), d = delegueCourant();
+    sel.innerHTML = delegues.length
+      ? `<option value="">Choisir le délégué qui suit le dossier</option>` + delegues.map(x => `<option value="${esc(idDelegue(x))}"${d && idDelegue(d) === idDelegue(x) ? " selected" : ""}>${esc(nomDe(x))}${x.mandat ? ` · ${esc(x.mandat)}` : ""}</option>`).join("")
+      : `<option value="">Ajoutez la liste des délégués</option>`;
+    sel.classList.toggle("vide", !d);
+    $("#del-corps").innerHTML = delegues.length ? delegues.map((x, i) => `<tr><td><b>${esc(x.prenom)}</b> ${esc(x.nom)}</td><td>${esc(x.mandat || "Délégué UNAC")}</td><td>${esc(x.tel || "")}</td><td>${esc(x.email || "")}</td><td><button class="btn fin" type="button" data-suppr-del="${i}">Retirer</button></td></tr>`).join("")
+      : `<tr><td colspan="5" style="color:var(--muet)">Aucun délégué pour l'instant : importez la liste de la section ou ajoutez-les un par un.</td></tr>`;
+    if (derniere) $("#reclam").value = messageReclamation(derniere);
+  }
+  function majSignataire() {
+    $$("#seg-signataire button").forEach(b => b.classList.toggle("on", b.dataset.v === signataire));
+    const d = delegueCourant();
+    $("#aide-signataire").textContent = signataire === "delegue"
+      ? (d ? `Courrier rédigé et signé par ${nomDe(d)}, pour le compte de l'adhérent.` : "Choisissez d'abord le délégué qui suit le dossier, en haut de l'écran.")
+      : `Courrier rédigé au nom de l'adhérent, qui le signe et l'envoie depuis EasyRH${d ? ` ; il mentionne que le dossier est suivi par ${nomDe(d)}` : ""}.`;
+    const a = $("#aide-reclam");
+    if (a) a.innerHTML = signataire === "delegue" ? "À envoyer à la gestion PNC avec le courrier, le bulletin et l'EP4 de l'adhérent." : "À envoyer par l'adhérent depuis <b>EasyRH › Je contacte mon service gestion</b>, avec le courrier, le bulletin et l'EP4.";
+  }
+
+  /* Dossiers */
+  const cleAdherent = a => a && String(a.matricule || "").replace(/\D/g, "") ? "m:" + String(a.matricule).replace(/\D/g, "") : "n:" + norm(a && a.prenom) + "|" + norm(a && a.nom);
+  const suiviPossible = () => { const a = etat.profil.identite || {}; return !!(String(a.nom || "").trim() || String(a.matricule || "").trim()); };
+  function nouvelleRef(ym) {
+    const A = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; let r;
+    do r = `UNAC-${ym.slice(2, 4)}${ym.slice(5, 7)}-` + Array.from({ length: 4 }, () => A[Math.floor(Math.random() * A.length)]).join("");
+    while (dossiers.some(d => d.ref === r));
+    return r;
+  }
+  function dossierPour(periode, a) { const k = cleAdherent(a); return dossiers.find(d => d.periode === periode && cleAdherent(d.adherent) === k) || null; }
+  function refPour(periode) {
+    const a = etat.profil.identite || {}, d = dossierPour(periode, a);
+    if (d) return d.ref;
+    const k = periode + "|" + cleAdherent(a);
+    return refsEnAttente[k] || (refsEnAttente[k] = nouvelleRef(periode.slice(-7)));
+  }
+  function noterDossier({ ref, periode, resultat, ecarts, verif, montant, doc }) {
+    if (!suiviPossible()) return null;
+    const a = etat.profil.identite || {}, del = delegueCourant(), par = nomDe(del), maintenant = new Date().toISOString();
+    let d = dossierPour(periode, a);
+    if (!d) { d = { ref, cree: maintenant, statut: resultat === "conforme" ? "Analyse remise" : "Réclamation à envoyer", note: "", docs: [], historique: [] }; dossiers.unshift(d); }
+    Object.assign(d, { maj: maintenant, delegue: par || d.delegue || "", adherent: { prenom: a.prenom || "", nom: a.nom || "", matricule: a.matricule || "", base: a.base || "" }, periode, resultat, ecarts, verif, montant: Math.round((montant || 0) * 100) / 100 });
+    if (!d.docs.includes(doc)) d.docs.push(doc);
+    d.historique.push({ le: maintenant, par, quoi: doc });
+    ecrireJSON(CLE_DOSSIERS, dossiers);
+    rendreSuivi(); majDejaSuivi();
+    return d;
+  }
+  function avertissementSuivi(d) {
+    const sansDel = !delegueCourant();
+    if (!d) return ` <span style="color:var(--verif)">Non inscrit au suivi : renseignez le nom ou le matricule de l'adhérent.</span>`;
+    return ` <span style="color:var(--muet)">Dossier ${esc(d.ref)} mis à jour dans le suivi.</span>${sansDel ? ` <span style="color:var(--verif)">Aucun délégué choisi : le document est signé « Vos délégués UNAC ».</span>` : ""}`;
+  }
+  const dateFr = iso => iso ? new Date(iso).toLocaleDateString("fr-FR") : "";
+  const libPeriode = p => { const [a, b] = String(p || "").split(":"); return b ? `${nomMois(a)} à ${nomMois(b)}` : (a ? nomMois(a) : ""); };
+  function rendreSuivi() {
+    $("#nb-dossiers").textContent = dossiers.length;
+    const q = norm($("#suivi-cherche").value), f = $("#suivi-filtre").value, k = suiviPossible() ? cleAdherent(etat.profil.identite) : null;
+    const liste = dossiers.filter(d => (!f || d.statut === f) && (!q || norm([d.ref, d.adherent.prenom, d.adherent.nom, d.adherent.matricule, d.delegue, d.note].join(" ")).includes(q)));
+    $("#suivi-corps").innerHTML = liste.length ? liste.map(d => {
+      const [cl, lib] = RESULTATS[d.resultat] || ["muet", d.resultat || "-"];
+      const i = dossiers.indexOf(d);
+      return `<tr class="${k && cleAdherent(d.adherent) === k ? "actif" : ""}">
+        <td><span class="ref">${esc(d.ref)}</span><div class="src">créé le ${esc(dateFr(d.cree))}${d.maj && d.maj !== d.cree ? `<br>mis à jour le ${esc(dateFr(d.maj))}` : ""}</div></td>
+        <td><b>${esc(d.adherent.prenom)}</b> ${esc(d.adherent.nom)}<div class="src">${d.adherent.matricule ? `Matricule ${esc(d.adherent.matricule)}` : ""}${d.adherent.base ? ` · ${esc(d.adherent.base)}` : ""}</div></td>
+        <td>${esc(libPeriode(d.periode))}<div class="src">${esc((d.docs || []).join(", "))}</div></td>
+        <td><span class="etiq ${cl}">${esc(lib)}</span>${d.montant ? `<div class="src">${esc(VP.fmtE(d.montant))} en sa défaveur</div>` : ""}</td>
+        <td>${esc(d.delegue || "-")}</td>
+        <td><select data-statut="${i}">${STATUTS.concat(STATUTS.includes(d.statut) ? [] : [d.statut]).map(s2 => `<option${s2 === d.statut ? " selected" : ""}>${esc(s2)}</option>`).join("")}</select></td>
+        <td><input data-note="${i}" value="${esc(d.note || "")}" placeholder="Note de suivi"></td>
+        <td><button class="btn fin" type="button" data-suppr-dossier="${i}">Supprimer</button></td></tr>`;
+    }).join("") : `<tr><td colspan="8" style="color:var(--muet)">${dossiers.length ? "Aucun dossier ne correspond à la recherche." : "Aucun dossier pour l'instant : chaque analyse, courrier ou bilan téléchargé est inscrit ici."}</td></tr>`;
+  }
+  function majDejaSuivi() {
+    const box = $("#deja-suivi");
+    if (!box) return;
+    if (!suiviPossible()) { box.hidden = true; return; }
+    const k = cleAdherent(etat.profil.identite), L = dossiers.filter(d => cleAdherent(d.adherent) === k).sort((a, b) => String(b.maj).localeCompare(String(a.maj)));
+    if (!L.length) { box.hidden = true; return; }
+    const d = L[0];
+    box.hidden = false;
+    box.innerHTML = `<b>Adhérent déjà suivi</b> : ${L.length} dossier${L.length > 1 ? "s" : ""}. Dernier : ${esc(d.ref)}, bulletin${String(d.periode).includes(":") ? "s" : ""} de ${esc(libPeriode(d.periode))}, ${esc(dateFr(d.maj))}${d.delegue ? ` par ${esc(d.delegue)}` : ""} · <b>${esc(d.statut)}</b>${d.note ? ` · ${esc(d.note)}` : ""} <button class="btn fin" type="button" data-voir-suivi>Voir le suivi</button>`;
+  }
+  function exporterSuivi() {
+    const t = [["Référence", "Créé le", "Mis à jour le", "Suivi par", "Prénom", "Nom", "Matricule", "Base", "Période", "Code période", "Résultat", "Écarts", "À confirmer", "Montant en sa défaveur", "Statut", "Note", "Documents"]];
+    const dt = iso => iso ? iso.slice(0, 16).replace("T", " ") : "";
+    dossiers.forEach(d => t.push([d.ref, dt(d.cree), dt(d.maj), d.delegue, d.adherent.prenom, d.adherent.nom, d.adherent.matricule, d.adherent.base, libPeriode(d.periode), d.periode,
+      (RESULTATS[d.resultat] || [, d.resultat])[1], d.ecarts || 0, d.verif || 0, d.montant ? String(d.montant.toFixed(2)).replace(".", ",") : "0", d.statut, d.note || "", (d.docs || []).join(", ")]));
+    telecharger(`Suivi-dossiers-paie_${new Date().toISOString().slice(0, 10)}.csv`, csv(t));
+  }
+  const MOIS_N = ["janvier", "fevrier", "mars", "avril", "mai", "juin", "juillet", "aout", "septembre", "octobre", "novembre", "decembre"];
+  function periodeDepuis(code, libelle) {
+    const c = String(code || "").match(/\d{4}-\d{2}/g);
+    if (c && c.length) return c.slice(0, 2).join(":");
+    const m = [...norm(libelle).matchAll(/([a-z]+)\.? (\d{4})/g)].map(x => { const i = MOIS_N.findIndex(n => n.startsWith(x[1].slice(0, 3))); return i >= 0 ? `${x[2]}-${String(i + 1).padStart(2, "0")}` : null; }).filter(Boolean);
+    return m.slice(0, 2).join(":");
+  }
+  function importerSuivi(txt) {
+    const T = lireTableau(txt);
+    if (T.length < 2) return [0, 0];
+    const h = T[0].map(norm), ix = n => h.indexOf(norm(n));
+    const g = (r, n) => { const i = ix(n); return i >= 0 ? (r[i] || "") : ""; };
+    const iso = x => { const m = String(x || "").match(/(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/) || String(x || "").match(/(\d{2})\/(\d{2})\/(\d{4})(?: (\d{2}):(\d{2}))?/); if (!m) return ""; return m[1].length === 4 ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:00.000Z` : `${m[3]}-${m[2]}-${m[1]}T${m[4] || "00"}:${m[5] || "00"}:00.000Z`; };
+    const resultat = x => { const n = norm(x); return n.startsWith("ecart") ? "regul" : n.startsWith("a confirmer") ? "precisions" : n.startsWith("conforme") ? "conforme" : x; };
+    let ajout = 0, maj = 0;
+    for (const r of T.slice(1)) {
+      const ref = g(r, "Référence").trim();
+      if (!/^UNAC-/.test(ref)) continue;
+      const d = { ref, cree: iso(g(r, "Créé le")), maj: iso(g(r, "Mis à jour le")), delegue: g(r, "Suivi par"),
+        adherent: { prenom: g(r, "Prénom"), nom: g(r, "Nom"), matricule: g(r, "Matricule"), base: g(r, "Base") },
+        periode: periodeDepuis(g(r, "Code période"), g(r, "Période")), resultat: resultat(g(r, "Résultat")), ecarts: +g(r, "Écarts") || 0, verif: +g(r, "À confirmer") || 0,
+        montant: parseFloat(String(g(r, "Montant en sa défaveur")).replace(/\s/g, "").replace(",", ".")) || 0,
+        statut: g(r, "Statut") || "Analyse remise", note: g(r, "Note"), docs: g(r, "Documents").split(/,\s*/).filter(Boolean), historique: [] };
+      const ex = dossiers.find(x => x.ref === ref);
+      if (!ex) { dossiers.push(d); ajout++; }
+      else if (String(d.maj) > String(ex.maj)) { Object.assign(ex, d, { historique: ex.historique || [] }); maj++; }
+    }
+    dossiers.sort((a, b) => String(b.maj).localeCompare(String(a.maj)));
+    ecrireJSON(CLE_DOSSIERS, dossiers);
+    rendreSuivi(); majDejaSuivi();
+    return [ajout, maj];
+  }
+
+  function lierDelegues() {
+    if (!["adherent", "delegue"].includes(signataire)) signataire = "adherent";
+    $("#suivi-filtre").innerHTML = `<option value="">Tous les statuts</option>` + STATUTS.map(s2 => `<option>${esc(s2)}</option>`).join("");
+    rendreDelegues(); rendreSuivi(); majSignataire();
+    $("#delegue-choix").addEventListener("change", e => { delegueId = e.target.value; ecrireJSON(CLE_DELEGUE, delegueId); rendreDelegues(); majSignataire(); });
+    $("#ouvrir-delegues").addEventListener("click", () => { $("#msg-del").innerHTML = ""; ouvrir($("#fen-delegues")); });
+    $("#ouvrir-suivi").addEventListener("click", () => { $("#msg-suivi").innerHTML = ""; rendreSuivi(); ouvrir($("#fen-suivi")); });
+    document.addEventListener("click", e => {
+      if (!e.target.closest("[data-voir-suivi]")) return;
+      const a = etat.profil.identite || {}; $("#suivi-cherche").value = a.matricule || a.nom || ""; rendreSuivi(); ouvrir($("#fen-suivi"));
+    });
+    $("#seg-signataire").addEventListener("click", e => {
+      const b = e.target.closest("button[data-v]"); if (!b) return;
+      signataire = b.dataset.v; ecrireJSON(CLE_SIGNATAIRE, signataire); majSignataire();
+      if (derniere) $("#reclam").value = messageReclamation(derniere);
+    });
+    const msgDel = (n, quoi) => { $("#msg-del").innerHTML = n ? `<span style="color:var(--ok)">${n} délégué${n > 1 ? "s" : ""} ${quoi}.</span>` : `<span style="color:var(--verif)">Aucun délégué reconnu : vérifiez les colonnes (prénom, nom, mandat, téléphone, e-mail).</span>`; };
+    $("#del-fichier").addEventListener("change", async e => { const f = e.target.files[0]; if (f) msgDel(importerDelegues(await f.text()), "importé(s)"); e.target.value = ""; });
+    $("#del-coller-ok").addEventListener("click", () => { msgDel(importerDelegues($("#del-texte").value), "ajouté(s)"); $("#del-texte").value = ""; });
+    $("#del-ajouter").addEventListener("click", () => {
+      const v = k => $("#del-" + k).value.trim(), d = { prenom: v("prenom"), nom: v("nom").toUpperCase(), mandat: v("mandat"), tel: v("tel"), email: v("email") };
+      if (!d.prenom && !d.nom) { $("#msg-del").innerHTML = `<span style="color:var(--ecart)">Indiquez au moins le prénom et le nom.</span>`; return; }
+      const ex = delegues.find(x => idDelegue(x) === idDelegue(d));
+      if (ex) Object.assign(ex, d); else delegues.push(d);
+      delegues.sort((a, b) => norm(a.nom + " " + a.prenom).localeCompare(norm(b.nom + " " + b.prenom)));
+      if (!delegueCourant()) { delegueId = idDelegue(d); ecrireJSON(CLE_DELEGUE, delegueId); }
+      ecrireJSON(CLE_DELEGUES, delegues); rendreDelegues(); majSignataire();
+      ["prenom", "nom", "mandat", "tel", "email"].forEach(k => $("#del-" + k).value = "");
+      $("#msg-del").innerHTML = `<span style="color:var(--ok)">${esc(nomDe(d))} ajouté(e).</span>`;
+    });
+    $("#del-corps").addEventListener("click", e => {
+      const b = e.target.closest("[data-suppr-del]"); if (!b) return;
+      const d = delegues[+b.dataset.supprDel]; if (!d || !confirm(`Retirer ${nomDe(d)} de la liste ?`)) return;
+      delegues.splice(+b.dataset.supprDel, 1); ecrireJSON(CLE_DELEGUES, delegues); rendreDelegues(); majSignataire();
+    });
+    $("#del-modele").addEventListener("click", () => telecharger("Modele-liste-delegues.csv", csv([["Prénom", "Nom", "Mandat", "Téléphone", "E-mail"], ["Camille", "MARTIN", "Délégué UNAC", "06 00 00 00 00", "camille.martin@exemple.fr"]])));
+    $("#suivi-cherche").addEventListener("input", rendreSuivi);
+    $("#suivi-filtre").addEventListener("change", rendreSuivi);
+    $("#suivi-export").addEventListener("click", () => { if (!dossiers.length) { $("#msg-suivi").innerHTML = `<span style="color:var(--verif)">Aucun dossier à exporter.</span>`; return; } exporterSuivi(); $("#msg-suivi").innerHTML = `<span style="color:var(--ok)">Registre exporté (${dossiers.length} dossier${dossiers.length > 1 ? "s" : ""}).</span>`; });
+    $("#suivi-fichier").addEventListener("change", async e => {
+      const f = e.target.files[0]; if (!f) return;
+      const [a, m] = importerSuivi(await f.text());
+      $("#msg-suivi").innerHTML = a || m ? `<span style="color:var(--ok)">${a} dossier(s) ajouté(s), ${m} mis à jour.</span>` : `<span style="color:var(--verif)">Aucun dossier nouveau ou plus récent dans ce fichier.</span>`;
+      e.target.value = "";
+    });
+    $("#suivi-corps").addEventListener("change", e => {
+      const s1 = e.target.closest("[data-statut]"), n1 = e.target.closest("[data-note]");
+      const d = dossiers[+(s1 ? s1.dataset.statut : n1 ? n1.dataset.note : -1)]; if (!d) return;
+      const quand = new Date().toISOString(), par = nomDe(delegueCourant());
+      if (s1) { d.statut = s1.value; (d.historique = d.historique || []).push({ le: quand, par, quoi: "statut : " + s1.value }); }
+      if (n1) d.note = n1.value;
+      d.maj = quand; if (par) d.delegue = d.delegue || par;
+      ecrireJSON(CLE_DOSSIERS, dossiers); majDejaSuivi();
+    });
+    $("#suivi-corps").addEventListener("click", e => {
+      const b = e.target.closest("[data-suppr-dossier]"); if (!b) return;
+      const d = dossiers[+b.dataset.supprDossier]; if (!d || !confirm(`Supprimer le dossier ${d.ref} (${nomDe(d.adherent)}) du suivi ?`)) return;
+      dossiers.splice(+b.dataset.supprDossier, 1); ecrireJSON(CLE_DOSSIERS, dossiers); rendreSuivi(); majDejaSuivi();
+    });
+  }
+
   /* ---------- Divers ---------- */
   function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 
@@ -800,34 +1089,52 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
     ["brut", "cotisations", "netAvantImpot", "netPaye"].forEach(k => $("#t-" + k).value = fr(etat.bulletin.totaux[k]));
     ["prenom", "nom", "matricule", "base"].forEach(k => $("#id-" + k).value = (etat.profil.identite || {})[k] || "");
     $("#brut3").value = etat.arrets.brut3 || "";
-    majProfilUI(); rendreRotations(); rendreEP4(); rendreLignes(); rendreArrets(); majRecap(); sauver();
+    majProfilUI(); rendreRotations(); rendreEP4(); rendreLignes(); rendreArrets(); majRecap(); sauver(); majDejaSuivi();
   }
 
   let derniere = null;
   ["prenom", "nom", "matricule", "base"].forEach(k => {
     const el = $("#id-" + k);
-    el.addEventListener("input", () => { (etat.profil.identite = etat.profil.identite || {})[k] = el.value; sauver(); if (derniere) $("#reclam").value = messageReclamation(derniere); });
+    el.addEventListener("input", () => { (etat.profil.identite = etat.profil.identite || {})[k] = el.value; sauver(); if (derniere) $("#reclam").value = messageReclamation(derniere); majDejaSuivi(); });
   });
-  $("#telecharger-pdf").addEventListener("click", async () => {
+  async function telechargerDocument(type) {
     if (!derniere) return;
-    const b = $("#telecharger-pdf"), msg = $("#msg-pdf");
+    const b = $(type === "courrier" ? "#telecharger-courrier" : "#telecharger-pdf"), msg = $("#msg-pdf");
     b.disabled = true; msg.textContent = "Préparation du document…";
     try {
-      const m = etat.bulletin.meta || {}, avecEP4 = etat.activite.mode === "ep4" && !!etat.activite.ep4;
-      const r = await window.RapportPDF.generer({ verification: derniere, ymPaie: ymPaie(), ymActivite: ymActivite(), identite: etat.profil.identite || {},
-        emploi: m.emploi || (etat.profil.fonction === "HST" ? "Hôtesse / steward" : etat.profil.fonction), echelon: m.echelon, payeLe: m.payeLe, avecEP4, ep4: etat.activite.ep4, avecIJ: etat.arrets.ij.length > 0 && derniere.resultats.some(r => r.groupe === "Arrêt maladie") });
-      msg.innerHTML = `<span style="color:var(--ok)">${esc(r.nom)} téléchargé.</span>`;
+      const m = etat.bulletin.meta || {}, avecEP4 = etat.activite.mode === "ep4" && !!etat.activite.ep4, v = derniere, S = v.synthese;
+      const nE = v.resultats.filter(r => r.statut === "ecart").length, nV = v.resultats.filter(r => r.statut === "verif").length;
+      const ref = refPour(ymPaie());
+      const r = await window.RapportPDF.generer({ type, verification: v, ymPaie: ymPaie(), ymActivite: ymActivite(), identite: etat.profil.identite || {},
+        emploi: m.emploi || (etat.profil.fonction === "HST" ? "Hôtesse / steward" : etat.profil.fonction), echelon: m.echelon, payeLe: m.payeLe, avecEP4, ep4: etat.activite.ep4,
+        avecIJ: etat.arrets.ij.length > 0 && v.resultats.some(x => x.groupe === "Arrêt maladie"), nbLignes: etat.bulletin.lignes.length,
+        delegue: delegueCourant(), signataire, ref: suiviPossible() ? ref : "" });
+      const ins = noterDossier({ ref, periode: ymPaie(), resultat: nE ? "regul" : nV ? "precisions" : "conforme", ecarts: nE, verif: nV, montant: S.enDefaveur || 0, doc: r.type === "courrier" ? "courrier" : "analyse" });
+      msg.innerHTML = `<span style="color:var(--ok)">${esc(r.nom)} téléchargé.</span>${avertissementSuivi(ins)}`;
     } catch (e) { msg.innerHTML = `<span style="color:var(--ecart)">Création du PDF impossible (${esc(e.message || e)}).</span>`; }
     b.disabled = false;
-  });
+  }
+  $("#telecharger-pdf").addEventListener("click", () => telechargerDocument("analyse"));
+  $("#telecharger-courrier").addEventListener("click", () => telechargerDocument("courrier"));
   $("#exemple").addEventListener("click", exemple);
   $("#imprimer").addEventListener("click", () => window.print());
   $("#copier").addEventListener("click", async () => {
     const t = $("#reclam"); try { await navigator.clipboard.writeText(t.value); } catch (e) { t.select(); document.execCommand("copy"); }
     const b = $("#copier"); b.textContent = "Message copié"; setTimeout(() => b.textContent = "Copier le message", 1800);
   });
+  $("#nouvel-adherent").addEventListener("click", () => {
+    if (!confirm("Commencer le dossier d'un autre adhérent ? La saisie en cours (identité, profil, activité, bulletin, arrêts) est effacée. La liste des délégués et le suivi des dossiers sont conservés.")) return;
+    const garde = { moisPaie: etat.profil.moisPaie, anneePaie: etat.profil.anneePaie };
+    etat.profil = Object.assign({ regime: "MC", fonction: "HST", classe: "C2", tempsAlterne: "", tf: "", pvei: "", primeFonction: "", moyennePV12: "", primeManuelle: false, identite: {} }, garde);
+    etat.activite = { mode: "rapide", maladieLongue: false, rotations: [], ep4: null };
+    etat.bulletin = { lignes: [], totaux: {}, infos: {}, observations: [], meta: {}, sources: [] };
+    etat.arrets = { liste: [], ij: [], brut3: "" };
+    lot = null; derniere = null; rendreLot();
+    ["#msg-import", "#msg-auto", "#msg-pdf", "#msg-lot"].forEach(k => { const el = $(k); if (el) el.innerHTML = ""; });
+    initialiserValeurs(); majDocs(); aller(1);
+  });
   $("#nouveau").addEventListener("click", () => {
-    if (!confirm("Effacer l'activité et le bulletin saisis pour contrôler un autre mois ? Votre profil est conservé.")) return;
+    if (!confirm("Effacer l'activité et le bulletin saisis pour contrôler un autre mois ? Le profil est conservé.")) return;
     etat.activite = { mode: etat.activite.mode, maladieLongue: false, rotations: [], ep4: null };
     etat.bulletin = { lignes: [], totaux: {}, infos: {}, observations: [], meta: {}, sources: [] };
     $("#msg-import").innerHTML = ""; $("#msg-auto").innerHTML = "";
@@ -891,7 +1198,7 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
     });
     $("#avis-copier").addEventListener("click", async () => {
       if (!avisRempli()) { msg.innerHTML = `<span style="color:var(--ecart)">Répondez au moins à une question.</span>`; return; }
-      msg.innerHTML = (await copierTexte(texteAvis())) ? `<span style="color:var(--ok)">Retour copié : collez-le dans un message à votre délégué UNAC.</span>` : `<span style="color:var(--ecart)">Copie impossible sur cet appareil.</span>`;
+      msg.innerHTML = (await copierTexte(texteAvis())) ? `<span style="color:var(--ok)">Retour copié : collez-le dans un message au référent de l'outil.</span>` : `<span style="color:var(--ecart)">Copie impossible sur cet appareil.</span>`;
     });
     $("#avis-partager").addEventListener("click", async () => {
       if (!avisRempli()) { msg.innerHTML = `<span style="color:var(--ecart)">Répondez au moins à une question.</span>`; return; }
@@ -903,10 +1210,10 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
       if (RETOUR.formulaire) { await copierTexte(t); window.open(RETOUR.formulaire, "_blank", "noopener"); msg.innerHTML = `<span style="color:var(--ok)">Votre retour est copié : collez-le dans le formulaire.</span>`; return; }
       if (RETOUR.email) { location.href = `mailto:${RETOUR.email}?subject=${encodeURIComponent("Retour d'expérience Vérif'Paie PNC")}&body=${encodeURIComponent(t)}`; msg.innerHTML = `<span style="color:var(--ok)">Merci pour votre retour !</span>`; return; }
       if (navigator.share) { try { await navigator.share({ title: "Retour d'expérience Vérif'Paie PNC", text: t }); msg.innerHTML = `<span style="color:var(--ok)">Merci pour votre retour !</span>`; } catch (e) { } return; }
-      msg.innerHTML = (await copierTexte(t)) ? `<span style="color:var(--ok)">Retour copié : collez-le dans un message à votre délégué UNAC.</span>` : `<span style="color:var(--ecart)">Copie impossible sur cet appareil.</span>`;
+      msg.innerHTML = (await copierTexte(t)) ? `<span style="color:var(--ok)">Retour copié : collez-le dans un message au référent de l'outil.</span>` : `<span style="color:var(--ecart)">Copie impossible sur cet appareil.</span>`;
     });
   }
 
-  remplirSelects(); charger(); lierChamps(); lierRotations(); lierBulletin(); lierArrets(); lierRetour(); lierLot(); initialiserValeurs();
+  remplirSelects(); charger(); lierDelegues(); lierChamps(); lierRotations(); lierBulletin(); lierArrets(); lierRetour(); lierLot(); initialiserValeurs();
   ouvrir($("#fen-test"));
 })();

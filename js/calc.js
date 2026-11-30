@@ -778,7 +778,7 @@
       detail: `L'activité d'octobre 2026, payée fin novembre, est la première à 1 HC = ${fmtC(A.coef)} PV (${A.regime}). Les primes de fonction CC/CCP révisées s'appliquent dès la paie d'octobre.` });
     if (mp === "06") add({ id: "1mai", groupe: "À savoir", statut: "info", titre: "Bulletin de juin : 1er mai", detail: "Activité le 1er mai (même une minute, heure de Paris) : vous devez trouver « 1/30ème fixe 1er mai » et « PV 1er mai »." });
     if (p.ymPaie && p.ymPaie > REGLES.maj.bulletinsJusqua) add({ id: "regles", groupe: "À savoir", statut: "info", titre: "Barèmes à confirmer pour ce bulletin",
-      detail: `Les règles de l'outil ont été vérifiées le ${fmtD(REGLES.maj.verifiees)} pour les bulletins jusqu'à ${ymLong(REGLES.maj.bulletinsJusqua)}. Un barème a pu changer depuis (Smic et plafond des IJ, primes CC/CCP, prime de délégation, barème kilométrique) : un écart sur ces éléments est à confirmer.` });
+      detail: `Les barèmes appliqués ont été vérifiés le ${fmtD(REGLES.maj.verifiees)} pour les bulletins jusqu'à ${ymLong(REGLES.maj.bulletinsJusqua)}. Un barème a pu changer depuis (Smic et plafond des IJ, primes CC/CCP, prime de délégation, barème kilométrique) : un écart sur ces éléments est à confirmer.` });
     if (mp === "12") add({ id: "pfa", groupe: "À savoir", statut: "info", titre: "Bulletin de décembre : prime de fin d'année", detail: "PFA = 100 % du traitement fixe (prime CC/CCP comprise) + moyenne des PV du 1er décembre au 30 novembre, hors majorations d'heures sup." });
 
     const REFS = { arith: "Bulletin de paie", pv: "AC PNC 2023-2028, chap. B, art. 4.3, 4.5 et 4.6 ; accord PNC du 14/08/2026", mg: "AC PNC 2023-2028, chap. B, art. 4.8",

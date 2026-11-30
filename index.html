@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Vérif'Paie PNC · UNAC</title>
-<meta name="description" content="Contrôlez votre bulletin de paie PNC Air France : primes de vol, heures créditées, heures supplémentaires, minimum garanti. Calcul sur votre appareil, aucune donnée envoyée.">
+<meta name="description" content="Outil interne des délégués UNAC : vérification des bulletins de paie PNC Air France. Calcul sur l'appareil, aucune donnée envoyée.">
 <meta name="theme-color" content="#4F1530">
 <link rel="icon" href="icons/favicon.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -19,8 +19,8 @@
     <img class="logo" src="img/logo-unac-blanc.png" alt="UNAC">
     <div>
       <h1 class="logotype"><img src="img/verifpaie-blanc.svg" alt="Vérif'Paie PNC"></h1>
-      <p>Contrôlez vos bulletins de paie Air France, sur un mois ou toute une année : heures créditées, primes de vol, heures sup, minimum garanti.</p>
-      <div class="badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Tout reste sur votre appareil : rien n'est envoyé</div>
+      <p>Vérifiez les bulletins de paie de vos adhérents, sur un mois ou toute une année : rapprochement de l'EP4, heures créditées, primes de vol, heures sup, minimum garanti.</p>
+      <div class="badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Réservé aux délégués UNAC · rien n'est envoyé</div>
     </div>
     <img class="picto" src="img/pieces.svg" alt="">
   </div>
@@ -28,10 +28,10 @@
 
 <nav class="etapes" aria-label="Étapes">
   <ol>
-    <li><button data-aller="1" class="on"><span class="n">1</span><span><b>Mon profil</b><small>Contrat et taux</small></span></button></li>
-    <li><button data-aller="2"><span class="n">2</span><span><b>Mon activité</b><small>Heures créditées</small></span></button></li>
-    <li><button data-aller="3"><span class="n">3</span><span><b>Mon bulletin</b><small>Lignes de paie</small></span></button></li>
-    <li><button data-aller="4"><span class="n">4</span><span><b>Résultat</b><small>Écarts et réclamation</small></span></button></li>
+    <li><button data-aller="1" class="on"><span class="n">1</span><span><b>Profil</b><small>Contrat et taux</small></span></button></li>
+    <li><button data-aller="2"><span class="n">2</span><span><b>Activité</b><small>Heures créditées</small></span></button></li>
+    <li><button data-aller="3"><span class="n">3</span><span><b>Bulletin</b><small>Lignes de paie</small></span></button></li>
+    <li><button data-aller="4"><span class="n">4</span><span><b>Résultat</b><small>Analyse et documents</small></span></button></li>
   </ol>
 </nav>
 
@@ -41,21 +41,31 @@
     <div><h1 class="logotype"><img src="img/verifpaie-couleur.svg" alt="Vérif'Paie PNC"></h1><p id="imp-sous"></p></div>
   </div>
 
+  <div class="barre-delegue ecran" id="barre-delegue">
+    <label class="bd-choix"><span>Dossier suivi par</span><select id="delegue-choix"></select></label>
+    <div class="bd-actions">
+      <button class="btn fin" type="button" id="nouvel-adherent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="8" r="3.4"/><path d="M3.5 20a6.5 6.5 0 0 1 13 0M19 8v6M16 11h6"/></svg>Nouvel adhérent</button>
+      <button class="btn fin" type="button" id="ouvrir-delegues"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0M16 5.5a3 3 0 0 1 0 5.6M18 19a5 5 0 0 0-2.6-4.4"/></svg>Délégués</button>
+      <button class="btn sec" type="button" id="ouvrir-suivi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>Suivi des dossiers <span class="compteur" id="nb-dossiers">0</span></button>
+    </div>
+  </div>
+  <div class="note-suivi ecran" id="deja-suivi" hidden></div>
+
   <!-- ÉTAPE 1 -->
   <section class="etape on" id="etape-1">
     <div class="carte import-auto">
       <div class="ia-texte">
         <h2><span class="pastille"></span><span>Import automatique : un mois ou plusieurs</span></h2>
         <div class="modes">
-          <div class="mode"><span class="mode-n">Un mois</span><p>L'<b>EP4</b> du mois d'activité et le <b>bulletin</b> du mois suivant.<small>Ex. : EP4 d'octobre et bulletin de novembre. Vous obtenez le rapport du mois ou la demande de régularisation.</small></p></div>
-          <div class="mode"><span class="mode-n">Plusieurs mois</span><p>Tous vos <b>EP4</b> et <b>bulletins</b> en une seule fois, jusqu'à une année.<small>Chaque bulletin est rapproché de l'EP4 du mois précédent. Vous obtenez un tableau mois par mois et un bilan PDF.</small></p></div>
+          <div class="mode"><span class="mode-n">Un mois</span><p>L'<b>EP4</b> du mois d'activité et le <b>bulletin</b> du mois suivant.<small>Ex. : EP4 d'octobre et bulletin de novembre. Vous obtenez l'analyse du mois et, si besoin, la demande de régularisation.</small></p></div>
+          <div class="mode"><span class="mode-n">Plusieurs mois</span><p>Tous les <b>EP4</b> et <b>bulletins</b> de l'adhérent en une seule fois, jusqu'à une année.<small>Chaque bulletin est rapproché de l'EP4 du mois précédent. Vous obtenez un tableau mois par mois et le bilan de la période.</small></p></div>
         </div>
-        <p class="aide">Sélectionnez tous les PDF Air France d'un coup, dans n'importe quel ordre. En cas d'arrêt maladie, ajoutez vos <b>relevés d'IJ ameli</b>. L'outil reconnaît chaque document et lance le contrôle.</p>
+        <p class="aide">Sélectionnez tous les PDF Air France d'un coup, dans n'importe quel ordre. En cas d'arrêt maladie, ajoutez ses <b>relevés d'IJ ameli</b>. L'outil reconnaît chaque document et lance le contrôle.</p>
         <div class="docs" id="docs-etat"></div>
       </div>
       <label class="depot" id="depot-auto">
         <img src="img/factures.svg" alt="">
-        <span><b>Déposer mes EP4 et bulletins</b><small>un ou plusieurs mois · sélection multiple · PDF lus sur votre appareil</small></span>
+        <span><b>Déposer les EP4 et bulletins</b><small>un ou plusieurs mois · sélection multiple · PDF lus sur cet appareil</small></span>
         <input type="file" id="fichiers-auto" accept="application/pdf,.pdf" multiple hidden>
       </label>
       <div class="msg-import" id="msg-auto"></div>
@@ -64,7 +74,7 @@
       <h2><span class="pastille"></span><span>Contrôle sur plusieurs mois</span></h2>
       <p class="aide">Chaque bulletin est contrôlé avec l'EP4 du mois précédent. Ouvrez un mois pour voir le détail et télécharger sa demande de régularisation.</p>
       <div class="synthese" id="lot-synthese"></div>
-      <div class="defile"><table class="tab-ep4 tab-lot"><thead><tr><th>Bulletin</th><th>Activité (EP4)</th><th>Résultat</th><th class="c">En votre défaveur</th><th class="c">Rappels d'anciens mois</th><th></th></tr></thead><tbody id="lot-corps"></tbody><tfoot id="lot-pied"></tfoot></table></div>
+      <div class="defile"><table class="tab-ep4 tab-lot"><thead><tr><th>Bulletin</th><th>Activité (EP4)</th><th>Résultat</th><th class="c">En défaveur de l'adhérent</th><th class="c">Rappels d'anciens mois</th><th></th></tr></thead><tbody id="lot-corps"></tbody><tfoot id="lot-pied"></tfoot></table></div>
       <p class="aide" id="lot-note" style="margin-top:10px"></p>
       <div class="actions ecran" style="margin-top:6px"><span class="msg-import" id="msg-lot" style="margin:0"></span><div class="d"><button class="btn fin" type="button" id="lot-fermer">Masquer</button><button class="btn prim" type="button" id="lot-pdf"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Bilan de la période (PDF)</button></div></div>
     </div>
@@ -81,7 +91,7 @@
         </div>
 
         <div class="carte">
-          <h2><span class="pastille"></span>Mon contrat</h2>
+          <h2><span class="pastille"></span>Contrat de l'adhérent</h2>
           <p class="aide">Ces choix fixent le coefficient de primes de vol, le minimum garanti et le seuil d'heures sup.</p>
           <div class="ligne-seg">
             <div class="champ"><span>Régime</span><div class="seg" data-champ="regime"><button data-v="MC" class="on">Moyen-courrier</button><button data-v="LC">Long-courrier</button></div></div>
@@ -94,8 +104,8 @@
         </div>
 
         <div class="carte">
-          <h2><span class="pastille"></span>Mes taux de paie</h2>
-          <p class="aide">Recopiez-les depuis un bulletin récent : ils dépendent de votre emploi, classe et échelon.</p>
+          <h2><span class="pastille"></span>Taux de paie</h2>
+          <p class="aide">Recopiez-les depuis un bulletin récent : ils dépendent de l'emploi, de la classe et de l'échelon.</p>
           <div class="champs">
             <label class="champ"><span>Traitement fixe mensuel</span><div class="suffixe"><input id="tf" inputmode="decimal" placeholder="ex. 2 150,00"><i>€</i></div><small>Montant de la ligne « traitement fixe », temps plein.</small></label>
             <label class="champ"><span>Valeur d'une PV</span><div class="suffixe"><input id="pvei" inputmode="decimal" placeholder="ex. 18,42"><i>€</i></div><small>Le « taux » de la ligne primes de vol (entre 11 et 25 €).</small></label>
@@ -103,8 +113,8 @@
             <label class="champ"><span>Moyenne mensuelle des PV (12 mois)</span><div class="suffixe"><input id="moyennePV12" inputmode="decimal" placeholder="facultatif"><i>€</i></div><small>Sert à estimer les jours de congés (SGMM).</small></label>
           </div>
           <div style="margin-top:14px;display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center">
-            <label class="coche"><input type="checkbox" id="memo" checked> Mémoriser mon profil sur cet appareil</label>
-            <button class="btn fin" id="effacer" type="button">Effacer mes données</button>
+            <label class="coche"><input type="checkbox" id="memo" checked> Mémoriser la saisie en cours sur cet appareil</label>
+            <button class="btn fin" id="effacer" type="button">Effacer la saisie</button>
           </div>
         </div>
       </div>
@@ -114,16 +124,16 @@
           <h2 style="font-size:16px">Comment ça marche</h2>
           <p class="aide" style="margin:6px 0 10px">Le plus simple : déposez l'<b>EP4</b> et le <b>bulletin</b> ci-dessus. Sinon, saisissez à la main :</p>
           <ol style="margin:0;padding-left:18px;font-size:13.5px;color:var(--framboise);display:grid;gap:6px">
-            <li>Votre profil et vos taux.</li>
-            <li>Vos heures créditées, ou vos rotations une par une.</li>
+            <li>Le profil et les taux de l'adhérent.</li>
+            <li>Ses heures créditées, ou ses rotations une par une.</li>
             <li>Les lignes du bulletin.</li>
-            <li>L'outil recalcule ce qui est dû et prépare votre réclamation.</li>
+            <li>L'outil recalcule ce qui est dû et prépare l'analyse et le courrier.</li>
           </ol>
           <button class="btn sec" id="exemple" type="button" style="margin-top:14px;width:100%">Voir un exemple rempli</button>
         </div>
       </aside>
     </div>
-    <div class="actions"><span></span><div class="d"><button class="btn prim" data-aller="2">Mon activité <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div></div>
+    <div class="actions"><span></span><div class="d"><button class="btn prim" data-aller="2">Activité <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div></div>
   </section>
 
   <!-- ÉTAPE 2 -->
@@ -131,9 +141,9 @@
     <div class="grille">
       <div class="col">
         <div class="carte">
-          <h2><span class="pastille"></span><span>Mes heures créditées · <span id="titre-activite"></span></span></h2>
-          <p class="aide">Importez votre EP4 : chaque vol est recalculé et comparé. Sans EP4, saisissez vos totaux ou vos rotations une par une.</p>
-          <div class="seg" data-champ="mode" style="margin-bottom:16px"><button data-v="ep4">Mon EP4</button><button data-v="rapide" class="on">J'ai mes totaux</button><button data-v="detail">Rotation par rotation</button></div>
+          <h2><span class="pastille"></span><span>Heures créditées · <span id="titre-activite"></span></span></h2>
+          <p class="aide">Importez l'EP4 : chaque vol est recalculé et comparé. Sans EP4, saisissez les totaux ou les rotations une par une.</p>
+          <div class="seg" data-champ="mode" style="margin-bottom:16px"><button data-v="ep4">EP4</button><button data-v="rapide" class="on">Totaux</button><button data-v="detail">Rotation par rotation</button></div>
 
           <div id="mode-ep4" hidden></div>
 
@@ -179,7 +189,7 @@
 
         <div class="carte" id="bloc-arrets">
           <h2><span class="pastille"></span><span>Arrêt maladie et indemnités journalières</span></h2>
-          <p class="aide">Indiquez vos arrêts de l'année civile et déposez vos relevés d'indemnités journalières ameli. L'outil calcule la carence, les IJ dues et le cumul des 180 jours de maintien de salaire, puis contrôle la retenue d'IJ sur le bulletin.</p>
+          <p class="aide">Indiquez les arrêts de l'année civile et déposez les relevés d'indemnités journalières ameli. L'outil calcule la carence, les IJ dues et le cumul des 180 jours de maintien de salaire, puis contrôle la retenue d'IJ sur le bulletin.</p>
           <div class="defile"><table class="tab tab-arrets"><thead><tr><th>Du</th><th>Au</th><th>Nature</th><th class="c">Jours</th><th></th></tr></thead><tbody id="liste-arrets"></tbody></table></div>
           <div class="ajout" style="margin:6px 0 14px"><button class="btn sec" id="ajout-arret" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Ajouter un arrêt</button></div>
           <div class="champs">
@@ -187,7 +197,7 @@
           </div>
           <label class="depot" id="depot-ij" style="margin-top:14px">
             <img src="img/pieces.svg" alt="">
-            <span><b>Déposer mes relevés d'IJ</b><small>PDF ameli « détail des versements » ou « attestation de paiement des IJ » · lus sur votre appareil</small></span>
+            <span><b>Déposer les relevés d'IJ</b><small>PDF ameli « détail des versements » ou « attestation de paiement des IJ » · lus sur cet appareil</small></span>
             <input type="file" id="fichiers-ij" accept="application/pdf,.pdf" multiple hidden>
           </label>
           <div class="msg-import" id="msg-ij"></div>
@@ -207,18 +217,18 @@
         <div class="recap" id="recap"></div>
       </aside>
     </div>
-    <div class="actions"><button class="btn fin" data-aller="1">← Mon profil</button><div class="d"><button class="btn prim" data-aller="3">Mon bulletin <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div></div>
+    <div class="actions"><button class="btn fin" data-aller="1">← Profil</button><div class="d"><button class="btn prim" data-aller="3">Bulletin <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div></div>
   </section>
 
   <!-- ÉTAPE 3 -->
   <section class="etape" id="etape-3">
     <div class="col">
       <div class="carte">
-        <h2><span class="pastille"></span>Importer mon bulletin</h2>
-        <p class="aide">Le PDF est lu dans votre navigateur et n'est envoyé nulle part. Vérifiez ensuite chaque ligne détectée.</p>
+        <h2><span class="pastille"></span>Importer le bulletin</h2>
+        <p class="aide">Le PDF est lu dans le navigateur et n'est envoyé nulle part. Vérifiez ensuite chaque ligne détectée.</p>
         <label class="depot" id="depot">
           <img src="img/factures.svg" alt="">
-          <span><b>Déposer le PDF de mon bulletin</b><small>bulletin Air France ou EP4 · PDF texte (pas un scan)</small></span>
+          <span><b>Déposer le PDF du bulletin</b><small>bulletin Air France ou EP4 · PDF texte (pas un scan)</small></span>
           <input type="file" id="fichier" accept="application/pdf,.pdf" hidden>
         </label>
         <div class="msg-import" id="msg-import"></div>
@@ -252,7 +262,7 @@
         </div>
       </div>
     </div>
-    <div class="actions"><button class="btn fin" data-aller="2">← Mon activité</button><div class="d"><button class="btn prim" data-aller="4">Voir le résultat <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div></div>
+    <div class="actions"><button class="btn fin" data-aller="2">← Activité</button><div class="d"><button class="btn prim" data-aller="4">Voir le résultat <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div></div>
   </section>
 
   <!-- ÉTAPE 4 -->
@@ -264,23 +274,25 @@
       <div class="doc-tete">
         <img src="img/reclamation.svg" alt="" id="doc-picto">
         <div>
-          <h2><span class="pastille"></span><span id="doc-titre">Document pour la gestion paie</span></h2>
+          <h2><span class="pastille"></span><span id="doc-titre">Documents pour l'adhérent</span></h2>
           <p class="aide" id="doc-aide"></p>
         </div>
       </div>
       <div class="champs">
-        <label class="champ"><span>Prénom</span><input id="id-prenom" autocomplete="given-name"></label>
-        <label class="champ"><span>Nom</span><input id="id-nom" autocomplete="family-name"></label>
+        <label class="champ"><span>Prénom de l'adhérent</span><input id="id-prenom" autocomplete="off"></label>
+        <label class="champ"><span>Nom</span><input id="id-nom" autocomplete="off"></label>
         <label class="champ"><span>Matricule</span><input id="id-matricule" inputmode="numeric"></label>
         <label class="champ"><span>Base</span><input id="id-base" placeholder="CDG, ORY…"></label>
       </div>
-      <div class="actions ecran" style="margin-top:14px;justify-content:flex-start">
-        <button class="btn prim" id="telecharger-pdf" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg><span id="pdf-libelle">Télécharger le PDF</span></button>
+      <div class="champ signataire" id="choix-signataire"><span>Courrier à la gestion PNC signé par</span><div class="seg" id="seg-signataire"><button type="button" data-v="adherent" class="on">L'adhérent</button><button type="button" data-v="delegue">Le délégué</button></div><small id="aide-signataire"></small></div>
+      <div class="actions ecran docs-boutons">
+        <button class="btn prim" id="telecharger-pdf" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg><span id="pdf-libelle">Analyse pour l'adhérent (PDF)</span></button>
+        <button class="btn sec" id="telecharger-courrier" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg><span id="courrier-libelle">Demande de régularisation (PDF)</span></button>
         <span class="msg-import" id="msg-pdf" style="margin:0"></span>
       </div>
       <div id="bloc-reclam">
         <h3 class="sous-titre">Message d'accompagnement</h3>
-        <p class="aide">À envoyer depuis <b>EasyRH › Je contacte mon service gestion</b>, avec le PDF, le bulletin et l'EP4. Vous avez <b>3 ans</b> pour réclamer un salaire (art. L3245-1 du Code du travail)<span id="delai-reclam"></span>.</p>
+        <p class="aide"><span id="aide-reclam">À envoyer par l'adhérent depuis <b>EasyRH › Je contacte mon service gestion</b>, avec le courrier, le bulletin et l'EP4.</span> Un salaire se réclame pendant <b>3 ans</b> (art. L3245-1 du Code du travail)<span id="delai-reclam"></span>.</p>
         <textarea id="reclam" spellcheck="true"></textarea>
         <div class="actions ecran" style="margin-top:12px"><span></span><div class="d"><button class="btn sec" id="copier" type="button">Copier le message</button></div></div>
       </div>
@@ -289,18 +301,18 @@
       <img src="img/avis.svg" alt="">
       <div>
         <h2><span class="pastille"></span><span>Votre essai est terminé ? Donnez votre avis</span></h2>
-        <p class="aide">L'outil est en phase de test. Dites-nous si le contrôle était juste, ce qui vous a gêné et ce qui manque : chaque retour sert à le fiabiliser avant sa diffusion.</p>
+        <p class="aide">L'outil est en phase de test. Dites-nous si le contrôle était juste, ce qui vous a gêné et ce qui manque : chaque retour sert à le fiabiliser avant son déploiement auprès de tous les délégués.</p>
       </div>
       <button class="btn prim" type="button" data-avis>Faire mon retour d'expérience</button>
     </div>
-    <div class="actions"><button class="btn fin" data-aller="3">← Mon bulletin</button><div class="d"><button class="btn sec" id="nouveau" type="button">Contrôler un autre mois</button><button class="btn sec" id="imprimer" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="7"/></svg>Imprimer l'écran</button></div></div>
+    <div class="actions"><button class="btn fin" data-aller="3">← Bulletin</button><div class="d"><button class="btn sec" id="nouveau" type="button">Contrôler un autre mois</button><button class="btn sec" id="imprimer" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="7"/></svg>Imprimer l'écran</button></div></div>
   </section>
 </main>
 
 <footer>
   <div class="bloc">
     <div><b>Règles appliquées.</b> Accord collectif PNC Air France 2023-2028, chapitre B (rémunération du PNC non-cadre) ; accord PNC « conditions de travail et produit » du 14 août 2026 : 1 HC = 1,115 PV en moyen-courrier et 1,10 PV en long-courrier pour l'activité à partir du 1er octobre 2026 (1,08 et 1,07 avant), primes CC/CCP révisées.</div>
-    <div><b>Outil d'aide UNAC, sans valeur contractuelle.</b> Il signale des écarts à faire vérifier par la gestion PNC ; seul le bulletin fait foi. Les montants de congés sont des estimations. Une question ? Passez à la permanence UNAC.<br><span id="maj-regles"></span> · <a href="#" data-lexique>Lexique des termes de paie</a></div>
+    <div><b>Outil interne réservé aux délégués UNAC.</b> Il prépare l'analyse et les courriers que vous signez : relisez chaque document avant de le remettre. Seul le bulletin fait foi ; les montants de congés sont des estimations.<br><span id="maj-regles"></span> · <a href="#" data-lexique>Lexique des termes de paie</a></div>
   </div>
 </footer>
 
@@ -310,13 +322,13 @@
   <div class="fen-tete"><img src="img/verifpaie-blanc.svg" alt="Vérif'Paie PNC"><span class="badge-test">Version de test</span></div>
   <div class="fen-corps">
     <h2 id="test-titre">Cet outil est en phase de test</h2>
-    <p>Vérif'Paie PNC est en cours d'essai auprès des adhérents UNAC. Ses résultats sont une aide pour vérifier votre paie : ils peuvent contenir des erreurs et <b>seul votre bulletin fait foi</b>.</p>
-    <p>Vous pouvez contrôler <b>un seul mois</b> (l'EP4 et le bulletin du mois suivant) ou déposer <b>plusieurs mois d'un coup</b> pour obtenir un bilan de la période.</p>
+    <p>Vérif'Paie PNC est un outil interne, <b>réservé aux délégués UNAC</b>, en cours d'essai. Il vous aide à vérifier le bulletin d'un adhérent et prépare l'analyse et les courriers à votre nom. Ses calculs peuvent contenir des erreurs : <b>relisez chaque document avant de le remettre</b>, seul le bulletin fait foi.</p>
+    <p>Vous pouvez vérifier <b>un seul mois</b> (l'EP4 et le bulletin du mois suivant) ou déposer <b>plusieurs mois d'un coup</b> pour obtenir un bilan de la période. Choisissez en haut de l'écran le délégué qui suit le dossier : chaque document remis est inscrit au suivi des dossiers.</p>
     <div class="fen-encart">
       <b>Votre retour d'expérience est essentiel</b>
       <p>À la fin de votre essai, dites-nous si le contrôle était juste, ce qui vous a gêné et ce qui manque. Le bouton <b>« Donner mon avis »</b> reste accessible en bas à droite de l'écran.</p>
     </div>
-    <p class="fen-note">Vos documents restent sur votre appareil : rien n'est envoyé.</p>
+    <p class="fen-note">Les documents de l'adhérent restent sur cet appareil : rien n'est envoyé.</p>
   </div>
   <div class="fen-actions"><button class="btn prim" type="button" id="test-ok">J'ai compris, je commence</button></div>
 </dialog>
@@ -335,8 +347,8 @@
       <p class="fen-note">Le message joint aussi le mois contrôlé et le bilan du contrôle (nombre d'écarts), sans montant, nom ni matricule.</p>
       <div class="fen-encart donnees-test">
         <b>Aider à fiabiliser l'outil (facultatif)</b>
-        <p>Si le contrôle vous a semblé faux, joignez vos données de test : elles permettent de rejouer votre contrôle et de corriger l'outil. Le fichier ne contient ni nom ni matricule, mais <b>il contient vos montants de paie</b>, ainsi que vos dates d'absence : ne l'envoyez que si vous êtes d'accord.</p>
-        <div class="ligne-donnees"><button class="btn sec" type="button" id="avis-donnees">Télécharger mes données de test</button><span class="msg-import" id="msg-donnees" style="margin:0"></span></div>
+        <p>Si le contrôle vous a semblé faux, joignez les données de test : elles permettent de rejouer le contrôle et de corriger l'outil. Le fichier ne contient ni nom ni matricule, mais <b>il contient les montants de paie de l'adhérent</b>, ainsi que ses dates d'absence : ne l'envoyez qu'avec l'accord de l'adhérent.</p>
+        <div class="ligne-donnees"><button class="btn sec" type="button" id="avis-donnees">Télécharger les données de test</button><span class="msg-import" id="msg-donnees" style="margin:0"></span></div>
       </div>
     </div>
     <div class="fen-actions">
@@ -347,6 +359,50 @@
         <button class="btn prim" type="button" id="avis-envoyer">Envoyer mon retour</button>
       </div>
     </div>
+  </form>
+</dialog>
+
+<dialog class="fenetre large" id="fen-delegues" aria-labelledby="del-titre">
+  <form method="dialog">
+    <div class="fen-tete"><img src="img/verifpaie-blanc.svg" alt="Vérif'Paie PNC"><span class="badge-test">Délégués</span><button class="fen-fermer" value="fermer" type="submit" aria-label="Fermer">×</button></div>
+    <div class="fen-corps">
+      <h2 id="del-titre">Liste des délégués</h2>
+      <p>Importez la liste de la section : un fichier CSV (Excel › Enregistrer sous › CSV) ou un copier-coller depuis un tableur, avec les colonnes prénom, nom, mandat, téléphone et e-mail. Le délégué choisi signe les analyses et apparaît dans le suivi des dossiers.</p>
+      <div class="del-import">
+        <label class="btn sec">Importer un fichier CSV<input type="file" id="del-fichier" accept=".csv,.txt,text/csv,text/plain" hidden></label>
+        <button class="btn fin" type="button" id="del-modele">Télécharger le modèle</button>
+      </div>
+      <details class="del-coller"><summary>Coller la liste depuis un tableur</summary>
+        <textarea id="del-texte" rows="5" placeholder="Une ligne par délégué : prénom, nom, mandat, téléphone, e-mail (copié depuis Excel ou séparé par des points-virgules)"></textarea>
+        <button class="btn sec" type="button" id="del-coller-ok">Ajouter ces délégués</button>
+      </details>
+      <div class="defile"><table class="tab-ep4 tab-del"><thead><tr><th>Délégué</th><th>Mandat</th><th>Téléphone</th><th>E-mail</th><th></th></tr></thead><tbody id="del-corps"></tbody></table></div>
+      <div class="del-ajout">
+        <input id="del-prenom" placeholder="Prénom" autocomplete="off"><input id="del-nom" placeholder="Nom" autocomplete="off"><input id="del-mandat" placeholder="Délégué UNAC" autocomplete="off"><input id="del-tel" placeholder="Téléphone" autocomplete="off"><input id="del-email" placeholder="E-mail" autocomplete="off">
+        <button class="btn sec" type="button" id="del-ajouter">Ajouter</button>
+      </div>
+      <p class="fen-note">La liste est enregistrée sur cet appareil uniquement.</p>
+    </div>
+    <div class="fen-actions"><span class="msg-import" id="msg-del" style="margin:0"></span><div class="d"><button class="btn prim" value="fermer" type="submit">Fermer</button></div></div>
+  </form>
+</dialog>
+
+<dialog class="fenetre large" id="fen-suivi" aria-labelledby="suivi-titre">
+  <form method="dialog">
+    <div class="fen-tete"><img src="img/verifpaie-blanc.svg" alt="Vérif'Paie PNC"><span class="badge-test">Suivi des dossiers</span><button class="fen-fermer" value="fermer" type="submit" aria-label="Fermer">×</button></div>
+    <div class="fen-corps">
+      <h2 id="suivi-titre">Suivi des dossiers</h2>
+      <p>Chaque document téléchargé crée ou met à jour le dossier de l'adhérent, avec une référence imprimée sur le document. Si l'adhérent revient à la permanence ou recontacte la section, retrouvez qui l'a reçu, ce qui a été constaté et où en est la démarche.</p>
+      <div class="suivi-outils">
+        <input type="search" id="suivi-cherche" placeholder="Nom, matricule ou référence" autocomplete="off">
+        <select id="suivi-filtre"><option value="">Tous les statuts</option></select>
+        <label class="btn fin">Importer (CSV)<input type="file" id="suivi-fichier" accept=".csv,text/csv" hidden></label>
+        <button class="btn sec" type="button" id="suivi-export">Exporter (CSV)</button>
+      </div>
+      <div class="defile"><table class="tab-ep4 tab-suivi"><thead><tr><th>Dossier</th><th>Adhérent</th><th>Bulletin(s)</th><th>Résultat</th><th>Suivi par</th><th>Statut</th><th>Note</th><th></th></tr></thead><tbody id="suivi-corps"></tbody></table></div>
+      <p class="fen-note">Le registre est enregistré sur cet appareil. Pour le partager avec les autres délégués, exportez-le en CSV dans l'espace commun de la section ; l'import fusionne les dossiers par référence et garde la version la plus récente.</p>
+    </div>
+    <div class="fen-actions"><span class="msg-import" id="msg-suivi" style="margin:0"></span><div class="d"><button class="btn prim" value="fermer" type="submit">Fermer</button></div></div>
   </form>
 </dialog>
 

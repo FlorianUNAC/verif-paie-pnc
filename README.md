@@ -1,8 +1,8 @@
 # Vérif'Paie PNC · UNAC
 
-Outil de contrôle du bulletin de paie des PNC Air France, en ligne sur **florianunac.github.io/verif-paie-pnc/**.
+Outil interne des **délégués UNAC** pour vérifier le bulletin de paie des PNC Air France qu'ils accompagnent, en ligne sur **florianunac.github.io/verif-paie-pnc/**. Il n'est pas destiné aux adhérents : les documents remis sont rédigés au nom du délégué qui suit le dossier et ne mentionnent pas l'outil.
 
-Le PNC saisit son profil, son activité du mois et les lignes de son bulletin (ou importe le PDF). L'outil recalcule ce qui est dû selon l'accord collectif, signale les écarts et prépare le message de réclamation à envoyer par EasyRH.
+Le délégué dépose l'EP4 et le bulletin de l'adhérent (ou saisit profil, activité et lignes). L'outil recalcule ce qui est dû selon l'accord collectif, signale les écarts et prépare l'analyse remise à l'adhérent et le courrier à la gestion PNC.
 
 **Confidentialité :** tout se passe dans le navigateur. Aucun serveur, aucun envoi ; le PDF est lu localement (pdf.js). Le profil peut être mémorisé sur l'appareil (localStorage) et effacé à tout moment.
 
@@ -19,19 +19,25 @@ Formats reconnus (validés sur douze mois de documents réels, décembre 2025 à
 
 Les documents ne quittent jamais l'appareil et ne sont pas conservés dans le dépôt.
 
-## Document pour la gestion paie
+## Documents remis
 
-À l'étape « Résultat », l'outil génère un PDF dans la charte UNAC des visuels de Yanis (jsPDF, dans le navigateur) : fond gris, bandeaux framboise en aplat, titres Novotype (Medium pour le mot principal, Regular pour le complément) convertis en contours, textes SFR, pastilles de statut, prénom en gras et nom en normal, sans italique.
+À l'étape « Résultat », l'outil génère des PDF dans la charte UNAC des visuels de Yanis (jsPDF, dans le navigateur) : fond gris, bandeaux framboise en aplat, titres Novotype (Medium pour le mot principal, Regular pour le complément) convertis en contours, textes SFR, pastilles de statut, prénom en gras et nom en normal, sans italique. En-tête « UNAC Section Air France », pied de page avec la référence du dossier et le délégué qui le suit ; aucune mention de l'outil.
 
-- **Rapport de conformité** si tout est conforme : synthèse, tableau de tous les contrôles avec leurs références, recalcul de l'EP4 vol par vol.
-- **Demande de régularisation** s'il y a un écart : courrier au nom du PNC adressé au service gestion PNC (EasyRH), tableau des écarts (attendu, payé, montant, référence de l'accord), points à confirmer, rappel de la prescription de 3 ans (art. L3245-1 du Code du travail), zone de signature ; annexes : détail des contrôles et recalcul de l'EP4.
-- **Demande de précisions** s'il n'y a que des points à vérifier.
+- **Analyse du bulletin** (pour l'adhérent, toujours disponible) : lettre du délégué (« À votre demande, j'ai examiné votre bulletin… »), résultat, vérifications effectuées (vols rapprochés un par un, rotations recalculées, lignes de paie vérifiées, points de l'accord contrôlés, domaines vérifiés), écarts constatés, points à confirmer, suite à donner, signature du délégué ; annexes : détail des vérifications et recalcul de l'EP4.
+- **Demande de régularisation** (écart) ou **de précisions** (points à confirmer), adressée au service gestion PNC. Deux signataires possibles : l'adhérent (courrier à son nom, envoyé depuis EasyRH, mention « Dossier suivi par… ») ou le délégué (« En ma qualité de délégué UNAC, j'accompagne… »). Tableau des écarts (attendu, payé, montant, référence de l'accord), rappel de la prescription de 3 ans (art. L3245-1 du Code du travail), zone de signature, mêmes annexes.
 
-Un message d'accompagnement court est proposé pour l'envoi dans EasyRH, avec la date limite de réclamation du bulletin (3 ans après la paie).
+Un message d'accompagnement court est proposé pour l'envoi, selon le signataire, avec la date limite de réclamation du bulletin (3 ans après la paie).
+
+## Délégués et suivi des dossiers
+
+- **Liste des délégués** : import d'un CSV (prénom, nom, mandat, téléphone, e-mail ; modèle téléchargeable) ou copier-coller depuis un tableur. Le délégué choisi en haut de l'écran signe les documents.
+- **Suivi des dossiers** : chaque analyse, courrier ou bilan téléchargé crée ou met à jour le dossier de l'adhérent (référence `UNAC-AAMM-XXXX` imprimée sur les documents, délégué, période, résultat, montant, documents remis), avec un statut et une note modifiables. Quand l'identité de l'adhérent est connue (EP4 ou saisie), un bandeau signale s'il a déjà été suivi.
+- **Partage** : la liste et le registre sont enregistrés sur l'appareil (localStorage). Le registre s'exporte en CSV pour l'espace commun de la section ; l'import fusionne par référence et garde la version la plus récente.
+- « Nouvel adhérent » efface la saisie en cours (identité, profil, activité, bulletin, arrêts) sans toucher à la liste des délégués ni au suivi. Une EP4 d'un autre matricule remplace l'identité en cours.
 
 ## Contrôle sur plusieurs mois
 
-Déposer d'un coup les EP4 et bulletins de plusieurs mois (une année entière, par exemple) : l'outil apparie chaque bulletin avec l'EP4 du mois précédent, fusionne les bulletins complémentaires et affiche un récapitulatif (résultat par mois, écarts en défaveur, rappels d'anciens mois reçus sur le bulletin). « Voir le détail » charge le mois dans les étapes habituelles ; « Bilan de la période » produit un PDF avec la synthèse par mois et le détail des écarts et points à vérifier.
+Déposer d'un coup les EP4 et bulletins de plusieurs mois (une année entière, par exemple) : l'outil apparie chaque bulletin avec l'EP4 du mois précédent, fusionne les bulletins complémentaires et affiche un récapitulatif (résultat par mois, écarts en défaveur, rappels d'anciens mois reçus sur le bulletin). « Voir le détail » charge le mois dans les étapes habituelles ; « Bilan de la période » produit un PDF au nom du délégué : lettre, chiffres clés (mois vérifiés, vols rapprochés, points contrôlés, écarts), synthèse par mois, détail des écarts et points à vérifier, suite à donner.
 
 ## Phase de test
 
@@ -75,7 +81,7 @@ Sources : Accord collectif PNC 2023-2028, chapitre B ; Accord PNC « conditions 
 - `js/import-af.js` : lecture des EP4/EP5 et des bulletins Air France.
 - `js/import-pdf.js` : classement des lignes par mot-clé et lecture générique des autres bulletins.
 - `js/app.js` : interface, mémorisation locale, rapport et réclamation.
-- `js/rapport-pdf.js` : génération des PDF (rapport de conformité, demande de régularisation ou de précisions, bilan sur plusieurs mois).
+- `js/rapport-pdf.js` : génération des PDF au nom du délégué (analyse pour l'adhérent, demande de régularisation ou de précisions, bilan sur plusieurs mois).
 - `img/` : pictos et logotype vectoriels (le logotype Novotype est converti en contours : aucun fichier de police publié).
 - `vendor/` : pdf.js 3.11 (Mozilla, licence Apache 2.0), jsPDF 2.5 et jsPDF-AutoTable 3.8 (licence MIT).
 - `polices/` : sous-ensembles des polices de la charte (`pdf-*.ttf` pour les PDF) ; `x-complement-*` : Inter (SIL OFL 1.1).
