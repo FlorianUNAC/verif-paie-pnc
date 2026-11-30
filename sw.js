@@ -1,5 +1,5 @@
 /* Vérif'Paie PNC · fonctionnement hors connexion (réseau d'abord, copie locale en secours) */
-const CACHE = "verifpaie-v8";
+const CACHE = "verifpaie-v9";
 const FICHIERS = ["./", "index.html", "css/style.css", "js/calc.js", "js/import-pdf.js", "js/import-af.js", "js/rapport-pdf.js", "js/app.js", "vendor/jspdf.umd.min.js", "vendor/jspdf.plugin.autotable.min.js",
   "vendor/pdf.min.js", "vendor/pdf.worker.min.js", "polices/x1.woff2", "polices/x2.woff2",
   "polices/x-complement-regular.woff2", "polices/x-complement-bold.woff2", "img/logo-unac-blanc.png",

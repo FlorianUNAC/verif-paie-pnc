@@ -198,7 +198,7 @@ body:not(.mode-ep4) .seul-ep4{display:none!important}
 textarea{min-height:230px;resize:vertical;line-height:1.5;font-size:14px}
 .vide{text-align:center;padding:30px;color:var(--muet)}
 
-footer{max-width:1080px;margin:0 auto;padding:10px 24px 40px;color:var(--muet);font-size:12.5px}
+footer{max-width:1080px;margin:0 auto;padding:10px 24px 84px;color:var(--muet);font-size:12.5px}
 footer .bloc{border-top:1px solid var(--bord);padding-top:16px;display:grid;grid-template-columns:1fr 1fr;gap:18px}
 footer b{color:var(--prune)}
 footer a{color:var(--framboise)}
@@ -249,7 +249,52 @@ footer a{color:var(--framboise)}
   .tuile b{font-size:24px}
 }
 
+/* Phase de test : fenêtre d'accueil, retour d'expérience */
+.fenetre{border:0;padding:0;border-radius:20px;width:min(560px,calc(100vw - 28px));max-height:calc(100vh - 28px);overflow:auto;box-shadow:0 30px 80px rgba(40,8,24,.45);color:var(--texte)}
+.fenetre::backdrop{background:rgba(48,10,28,.55);backdrop-filter:blur(3px)}
+.fenetre[open]{animation:fen-entree .22s ease-out}
+@keyframes fen-entree{from{opacity:0;transform:translateY(12px) scale(.98)}to{opacity:1;transform:none}}
+.fen-tete{position:relative;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 22px;background:linear-gradient(120deg,var(--prune),var(--framboise) 55%,var(--rose))}
+.fen-tete img{height:20px;width:auto;display:block;margin-right:auto}
+.badge-test{background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.35);color:#fff;font-weight:800;font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;padding:5px 10px;border-radius:999px;white-space:nowrap}
+.fen-fermer{background:none;border:0;color:#fff;font-size:26px;line-height:1;cursor:pointer;padding:0 2px;margin-left:4px;opacity:.85}
+.fen-fermer:hover{opacity:1}
+.fen-corps{padding:20px 22px 6px}
+.fen-corps h2{margin:0 0 10px;font-size:21px;color:var(--prune)}
+.fen-corps p{margin:0 0 12px;line-height:1.5;font-size:14.5px}
+.fen-encart{background:var(--rose-clair);border-left:4px solid var(--rose);border-radius:12px;padding:12px 14px;margin:4px 0 12px}
+.fen-encart b{color:var(--prune);font-size:14.5px}
+.fen-encart p{margin:4px 0 0;font-size:14px}
+.fen-note{font-size:12.5px!important;color:var(--muet)}
+.fen-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;padding:12px 22px 20px}
+.fen-actions .d{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
+#fen-avis fieldset{border:0;padding:0;margin:0 0 12px}
+#fen-avis legend{font-weight:800;font-size:13.5px;color:var(--prune);margin-bottom:6px}
+#fen-avis .choix{display:flex;flex-wrap:wrap;gap:6px}
+#fen-avis .choix label{display:inline-flex;align-items:center;gap:6px;border:1.5px solid var(--bord);border-radius:999px;padding:6px 12px;font-size:13.5px;cursor:pointer;background:#fff}
+#fen-avis .choix label:has(input:checked){border-color:var(--rose);background:var(--rose-clair);color:var(--framboise);font-weight:700}
+#fen-avis .choix input{accent-color:var(--rose);margin:0}
+#fen-avis .champ{display:block;margin:0 0 12px}
+#fen-avis textarea,#fen-avis input[name=contact]{width:100%;box-sizing:border-box}
+#fen-avis textarea{min-height:0;height:auto;resize:vertical}
+#fen-avis textarea[name=probleme]{height:78px}
+#fen-avis textarea[name=idee]{height:58px}
+.pastille-test{position:fixed;right:18px;bottom:18px;z-index:40;display:flex;align-items:center;gap:8px;border:0;border-radius:999px;padding:9px 16px 9px 9px;background:var(--prune);color:#fff;font-weight:800;font-size:13.5px;cursor:pointer;box-shadow:0 10px 26px rgba(79,21,48,.35)}
+.pastille-test span{background:var(--rose);border-radius:999px;padding:4px 9px;font-size:11px;letter-spacing:.05em;text-transform:uppercase}
+.pastille-test:hover{background:var(--framboise)}
+.retour-carte{display:flex;align-items:center;gap:18px}
+.retour-carte img{width:96px;flex:none}
+.retour-carte h2{margin-top:0}
+.retour-carte .aide{margin-bottom:0}
+.retour-carte .btn{flex:none}
+@media (max-width:720px){
+  .retour-carte{flex-direction:column;align-items:flex-start}
+  .retour-carte img{width:80px}
+  .pastille-test{right:12px;bottom:12px;padding:8px 13px 8px 8px;font-size:12.5px}
+  .fen-tete img{height:16px}
+}
 @media print{
+  .pastille-test,.fenetre,.retour-carte{display:none!important}
   @page{size:A4;margin:14mm}
   body{background:#fff;font-size:11.5pt}
   .hero,.etapes,.actions,.ecran,footer .bloc,.recap{display:none!important}

@@ -668,5 +668,73 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
     initialiserValeurs(); aller(1);
   });
 
-  remplirSelects(); charger(); lierChamps(); lierRotations(); lierBulletin(); lierArrets(); initialiserValeurs();
+  /* ---------- Phase de test : fenêtre d'accueil et retour d'expérience ---------- */
+  // Destination des retours : un formulaire en ligne (prioritaire) ou une adresse e-mail. Vides : texte copié ou partagé.
+  const RETOUR = { formulaire: "", email: "" };
+  const ouvrir = d => { if (d && !d.open) { if (d.showModal) d.showModal(); else d.setAttribute("open", ""); } };
+  function texteAvis() {
+    const f = $("#form-avis"), v = k => String((f.elements[k] && f.elements[k].value) || "").trim();
+    const S = derniere ? derniere.synthese || {} : null;
+    const nav = navigator.userAgent || "", appareil = /iPhone|iPad|Android|Mobile/i.test(nav) ? "mobile" : "ordinateur";
+    const navig = /Edg\//.test(nav) ? "Edge" : /Chrome\//.test(nav) ? "Chrome" : /Safari\//.test(nav) ? "Safari" : /Firefox\//.test(nav) ? "Firefox" : "autre";
+    const lignes = [
+      "Retour d'expérience Vérif'Paie PNC (version de test)", "",
+      `Utilité : ${v("utile") || "non précisé"}`,
+      `Contrôle juste : ${v("juste") || "non précisé"}`,
+      `Prise en main : ${v("facile") || "non précisé"}`, "",
+      "Ce qui m'a gêné ou semblé faux :", v("probleme") || "(rien à signaler)", "",
+      "Ce que j'aimerais trouver dans l'outil :", v("idee") || "(rien à signaler)"
+    ];
+    if (v("contact")) lignes.push("", `Me recontacter : ${v("contact")}`);
+    lignes.push("", "Contexte (ajouté automatiquement)");
+    if (derniere) {
+      lignes.push(`Bulletin contrôlé : ${nomMois(ymPaie())} (activité ${nomMois(ymActivite())})`);
+      lignes.push(`Profil : ${etat.profil.regime || "?"} · ${etat.profil.fonction || "?"} · saisie ${etat.activite.mode === "ep4" && etat.activite.ep4 ? "par import de l'EP4" : etat.activite.mode === "detail" ? "détaillée" : "rapide"}`);
+      lignes.push(`Bilan : ${S.ok || 0} conforme(s), ${S.ecart || 0} écart(s), ${S.verif || 0} à vérifier`);
+      const pb = derniere.resultats.filter(r => r.statut === "ecart" || r.statut === "verif").map(r => `- ${r.statut === "ecart" ? "Écart" : "À vérifier"} : ${r.titre}`);
+      if (pb.length) lignes.push(...pb.slice(0, 12));
+    } else lignes.push("Aucun contrôle terminé sur cet appareil.");
+    lignes.push(`Appareil : ${appareil}, ${navig}`);
+    return lignes.join("\n").replace(/\d[\d\s  ]*,\d\d\s*€/g, "… €");   // aucun montant transmis
+  }
+  function avisRempli() {
+    const f = $("#form-avis");
+    return ["utile", "juste", "facile"].some(k => f.elements[k] && f.elements[k].value) || ["probleme", "idee"].some(k => String(f.elements[k].value || "").trim());
+  }
+  async function copierTexte(t) {
+    try { await navigator.clipboard.writeText(t); return true; }
+    catch (e) { const z = document.createElement("textarea"); z.value = t; document.body.appendChild(z); z.select(); const ok = document.execCommand("copy"); z.remove(); return ok; }
+  }
+  function lierRetour() {
+    const fTest = $("#fen-test"), fAvis = $("#fen-avis"), msg = $("#msg-avis");
+    $("#test-ok").addEventListener("click", () => fTest.close());
+    document.addEventListener("click", e => {
+      if (!e.target.closest("[data-avis]")) return;
+      if (fTest.open) fTest.close();
+      msg.innerHTML = ""; ouvrir(fAvis);
+    });
+    const partage = !!navigator.share;
+    $("#avis-partager").hidden = !partage;
+    $("#avis-envoyer").textContent = RETOUR.formulaire ? "Ouvrir le formulaire" : RETOUR.email ? "Envoyer par e-mail" : (partage ? "Envoyer mon retour" : "Copier mon retour");
+    $("#avis-copier").hidden = !RETOUR.formulaire && !RETOUR.email && !partage;   // évite deux boutons « Copier »
+    $("#avis-copier").addEventListener("click", async () => {
+      if (!avisRempli()) { msg.innerHTML = `<span style="color:var(--ecart)">Répondez au moins à une question.</span>`; return; }
+      msg.innerHTML = (await copierTexte(texteAvis())) ? `<span style="color:var(--ok)">Retour copié : collez-le dans un message à votre délégué UNAC.</span>` : `<span style="color:var(--ecart)">Copie impossible sur cet appareil.</span>`;
+    });
+    $("#avis-partager").addEventListener("click", async () => {
+      if (!avisRempli()) { msg.innerHTML = `<span style="color:var(--ecart)">Répondez au moins à une question.</span>`; return; }
+      try { await navigator.share({ title: "Retour d'expérience Vérif'Paie PNC", text: texteAvis() }); msg.innerHTML = `<span style="color:var(--ok)">Merci pour votre retour !</span>`; } catch (e) { }
+    });
+    $("#avis-envoyer").addEventListener("click", async () => {
+      if (!avisRempli()) { msg.innerHTML = `<span style="color:var(--ecart)">Répondez au moins à une question.</span>`; return; }
+      const t = texteAvis();
+      if (RETOUR.formulaire) { await copierTexte(t); window.open(RETOUR.formulaire, "_blank", "noopener"); msg.innerHTML = `<span style="color:var(--ok)">Votre retour est copié : collez-le dans le formulaire.</span>`; return; }
+      if (RETOUR.email) { location.href = `mailto:${RETOUR.email}?subject=${encodeURIComponent("Retour d'expérience Vérif'Paie PNC")}&body=${encodeURIComponent(t)}`; msg.innerHTML = `<span style="color:var(--ok)">Merci pour votre retour !</span>`; return; }
+      if (navigator.share) { try { await navigator.share({ title: "Retour d'expérience Vérif'Paie PNC", text: t }); msg.innerHTML = `<span style="color:var(--ok)">Merci pour votre retour !</span>`; } catch (e) { } return; }
+      msg.innerHTML = (await copierTexte(t)) ? `<span style="color:var(--ok)">Retour copié : collez-le dans un message à votre délégué UNAC.</span>` : `<span style="color:var(--ecart)">Copie impossible sur cet appareil.</span>`;
+    });
+  }
+
+  remplirSelects(); charger(); lierChamps(); lierRotations(); lierBulletin(); lierArrets(); lierRetour(); initialiserValeurs();
+  ouvrir($("#fen-test"));
 })();

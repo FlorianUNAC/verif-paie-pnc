@@ -272,6 +272,14 @@
         <div class="actions ecran" style="margin-top:12px"><span></span><div class="d"><button class="btn sec" id="copier" type="button">Copier le message</button></div></div>
       </div>
     </div>
+    <div class="carte retour-carte ecran" style="margin-top:18px">
+      <img src="img/avis.svg" alt="">
+      <div>
+        <h2><span class="pastille"></span><span>Votre essai est terminé ? Donnez votre avis</span></h2>
+        <p class="aide">L'outil est en phase de test. Dites-nous si le contrôle était juste, ce qui vous a gêné et ce qui manque : chaque retour sert à le fiabiliser avant sa diffusion.</p>
+      </div>
+      <button class="btn prim" type="button" data-avis>Faire mon retour d'expérience</button>
+    </div>
     <div class="actions"><button class="btn fin" data-aller="3">← Mon bulletin</button><div class="d"><button class="btn sec" id="nouveau" type="button">Contrôler un autre mois</button><button class="btn sec" id="imprimer" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="7"/></svg>Imprimer l'écran</button></div></div>
   </section>
 </main>
@@ -282,6 +290,46 @@
     <div><b>Outil d'aide UNAC, sans valeur contractuelle.</b> Il signale des écarts à faire vérifier par la gestion PNC ; seul le bulletin fait foi. Les montants de congés sont des estimations. Une question ? Passez à la permanence UNAC.</div>
   </div>
 </footer>
+
+<button class="pastille-test ecran" type="button" data-avis><span>Version test</span>Donner mon avis</button>
+
+<dialog class="fenetre" id="fen-test" aria-labelledby="test-titre">
+  <div class="fen-tete"><img src="img/verifpaie-blanc.svg" alt="Vérif'Paie PNC"><span class="badge-test">Version de test</span></div>
+  <div class="fen-corps">
+    <h2 id="test-titre">Cet outil est en phase de test</h2>
+    <p>Vérif'Paie PNC est en cours d'essai auprès des adhérents UNAC. Ses résultats sont une aide pour vérifier votre paie : ils peuvent contenir des erreurs et <b>seul votre bulletin fait foi</b>.</p>
+    <div class="fen-encart">
+      <b>Votre retour d'expérience est essentiel</b>
+      <p>À la fin de votre essai, dites-nous si le contrôle était juste, ce qui vous a gêné et ce qui manque. Le bouton <b>« Donner mon avis »</b> reste accessible en bas à droite de l'écran.</p>
+    </div>
+    <p class="fen-note">Vos documents restent sur votre appareil : rien n'est envoyé.</p>
+  </div>
+  <div class="fen-actions"><button class="btn prim" type="button" id="test-ok">J'ai compris, je commence</button></div>
+</dialog>
+
+<dialog class="fenetre" id="fen-avis" aria-labelledby="avis-titre">
+  <form method="dialog" id="form-avis">
+    <div class="fen-tete"><img src="img/verifpaie-blanc.svg" alt="Vérif'Paie PNC"><span class="badge-test">Retour d'expérience</span><button class="fen-fermer" value="annuler" type="submit" aria-label="Fermer">×</button></div>
+    <div class="fen-corps">
+      <h2 id="avis-titre">Mon retour d'expérience</h2>
+      <fieldset><legend>L'outil vous a-t-il été utile ?</legend><div class="choix" data-nom="utile"><label><input type="radio" name="utile" value="Très utile">Très utile</label><label><input type="radio" name="utile" value="Utile">Utile</label><label><input type="radio" name="utile" value="Peu utile">Peu utile</label><label><input type="radio" name="utile" value="Pas utile">Pas utile</label></div></fieldset>
+      <fieldset><legend>Le résultat du contrôle était-il juste ?</legend><div class="choix"><label><input type="radio" name="juste" value="Oui">Oui</label><label><input type="radio" name="juste" value="En partie">En partie</label><label><input type="radio" name="juste" value="Non">Non</label><label><input type="radio" name="juste" value="Je ne sais pas">Je ne sais pas</label></div></fieldset>
+      <fieldset><legend>Prise en main</legend><div class="choix"><label><input type="radio" name="facile" value="Facile">Facile</label><label><input type="radio" name="facile" value="Correcte">Correcte</label><label><input type="radio" name="facile" value="Difficile">Difficile</label></div></fieldset>
+      <label class="champ"><span>Ce qui vous a gêné ou vous a semblé faux</span><textarea name="probleme" rows="3" placeholder="Ex. : écart signalé à tort sur les heures sup, import de l'EP4 qui ne marche pas…"></textarea></label>
+      <label class="champ"><span>Ce que vous aimeriez trouver dans l'outil</span><textarea name="idee" rows="2"></textarea></label>
+      <label class="champ"><span>Pour vous recontacter (facultatif)</span><input name="contact" placeholder="Prénom, téléphone ou e-mail"></label>
+      <p class="fen-note">Le message joint aussi le mois contrôlé et le bilan du contrôle (nombre d'écarts), sans montant, nom ni matricule.</p>
+    </div>
+    <div class="fen-actions">
+      <span class="msg-import" id="msg-avis" style="margin:0"></span>
+      <div class="d">
+        <button class="btn sec" type="button" id="avis-copier">Copier</button>
+        <button class="btn sec" type="button" id="avis-partager" hidden>Partager</button>
+        <button class="btn prim" type="button" id="avis-envoyer">Envoyer mon retour</button>
+      </div>
+    </div>
+  </form>
+</dialog>
 
 <script src="vendor/pdf.min.js" defer></script>
 <script src="js/calc.js"></script>
