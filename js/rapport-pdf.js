@@ -195,5 +195,115 @@
     return { nom, genre };
   }
 
-  root.RapportPDF = { generer };
+
+  /* Bilan de contrôle sur plusieurs mois */
+  async function genererBilan(o) {
+    const jsPDF = await bibliotheque();
+    const VP = root.VP, R = o.resume, id = o.identite || {}, nm = o.nomMois;
+    const C = o.lignes.filter(l => l.bulletins.length);
+    const premier = C[0], dernier = C[C.length - 1];
+    const periode = premier ? (premier === dernier ? nm(premier.ymP) : `${nm(premier.ymP)} à ${nm(dernier.ymP)}`) : "";
+    const auj = new Date().toLocaleDateString("fr-FR");
+    const nomComplet = [id.prenom, id.nom].filter(Boolean).join(" ").trim();
+    const logo = await image("img/logo-unac-blanc.png").catch(() => null);
+    const logotype = await image("img/verifpaie-pdf.png").catch(() => null);
+    const doc = new jsPDF({ unit: "mm", format: "a4" });
+    doc.setProperties({ title: propre(`Bilan de contrôle de paie - ${periode}`), subject: "Contrôle des bulletins de paie PNC", creator: "Vérif'Paie PNC (UNAC)" });
+    const T = (txt, x, y, opt) => doc.text(propre(txt), x, y, opt);
+    const couleur = c => doc.setTextColor(c[0], c[1], c[2]);
+    const police = (taille, gras) => { doc.setFont("helvetica", gras ? "bold" : "normal"); doc.setFontSize(taille); };
+    const place = (y, besoin) => { if (y + besoin > H - 22) { doc.addPage(); return 22; } return y; };
+
+    doc.setFillColor(...PRUNE); doc.rect(0, 0, L, 34, "F");
+    doc.setFillColor(...ROSE); doc.rect(0, 34, L, 1.2, "F");
+    if (logo) doc.addImage(logo, "PNG", M, 7, 18.2, 20);
+    if (logotype) doc.addImage(logotype, "PNG", 40, 11.2, 6.2 * 1565 / 140, 6.2);
+    else { couleur([255, 255, 255]); police(19, true); T("Vérif'Paie PNC", 40, 17); }
+    police(9.5); doc.setTextColor(255, 214, 228); T("Contrôle des bulletins de paie · accord collectif PNC Air France", 40, 24);
+    police(9); doc.setTextColor(255, 255, 255); T(`Contrôle du ${auj}`, L - M, 17, { align: "right" }); T(`${R.mois} mois contrôlé${R.mois > 1 ? "s" : ""}`, L - M, 23, { align: "right" });
+
+    let y = 47;
+    couleur(ROSE); police(15, true); T("BILAN DE CONTRÔLE SUR PLUSIEURS MOIS", M, y); y += 7;
+    const bloc = (x, w, titre, lignes) => {
+      doc.setFillColor(...ROSE_CLAIR); doc.roundedRect(x, y, w, 25, 2.5, 2.5, "F");
+      couleur(FRAMBOISE); police(8, true); T(titre.toUpperCase(), x + 4, y + 6);
+      lignes.forEach((l, i) => { couleur(i === 0 ? TEXTE : MUET); police(i === 0 ? 10.5 : 9, i === 0); T(l, x + 4, y + 12.5 + i * 5.2); });
+    };
+    const w2 = (L - 2 * M - 6) / 2;
+    bloc(M, w2, "Salarié", [nomComplet || "Nom Prénom : à compléter", `Matricule : ${id.matricule || "à compléter"}`, `Base : ${id.base || "-"}`]);
+    bloc(M + w2 + 6, w2, "Période contrôlée", [`Bulletins de ${periode}`, `${R.mois} mois contrôlé${R.mois > 1 ? "s" : ""} avec l'EP4`, `${R.conformes} mois conforme${R.conformes > 1 ? "s" : ""}`]);
+    y += 31;
+
+    const [fond, trait] = R.ecarts ? [ROUGE_CLAIR, ROUGE] : R.verif ? [ORANGE_CLAIR, ORANGE] : [VERT_CLAIR, VERT];
+    doc.setFillColor(...fond); doc.setDrawColor(...trait); doc.setLineWidth(0.6); doc.roundedRect(M, y, L - 2 * M, 17, 2.5, 2.5, "FD");
+    doc.setFillColor(...trait); doc.circle(M + 9, y + 8.5, 4.2, "F");
+    couleur([255, 255, 255]); police(11, true); T(R.ecarts || R.verif ? "!" : "OK", M + 9, y + 10.2, { align: "center" });
+    couleur(trait); police(13, true);
+    T(R.ecarts ? `${R.ecarts} écart${R.ecarts > 1 ? "s" : ""} · ${VP.fmtE(R.defaveur)} en ma défaveur${R.faveur ? ` (${VP.fmtE(R.faveur)} en ma faveur)` : ""}` : R.verif ? `Aucun écart · ${R.verif} point${R.verif > 1 ? "s" : ""} à vérifier` : "Bulletins conformes sur la période", M + 17, y + 7.5);
+    couleur(TEXTE); police(9);
+    T(`${R.mois} mois contrôlés : ${R.conformes} conforme${R.conformes > 1 ? "s" : ""}, ${R.ecarts} écart${R.ecarts > 1 ? "s" : ""}, ${R.verif} point${R.verif > 1 ? "s" : ""} à vérifier.${R.rappels ? ` Rappels d'anciens mois reçus : ${VP.fmtE(R.rappels)}.` : ""}`, M + 17, y + 13.2);
+    y += 25;
+
+    const tableau = opts => {
+      doc.autoTable(Object.assign({
+        startY: y, margin: { left: M, right: M, bottom: 22, top: 22 }, theme: "grid", rowPageBreak: "avoid",
+        styles: { font: "helvetica", fontSize: 8.5, cellPadding: 1.8, textColor: TEXTE, lineColor: BORD, lineWidth: 0.15, valign: "middle" },
+        headStyles: { fillColor: PRUNE, textColor: 255, fontStyle: "bold", fontSize: 8.5 },
+        alternateRowStyles: { fillColor: [252, 248, 250] }
+      }, opts));
+      y = doc.lastAutoTable.finalY + 6;
+    };
+    const resultat = l => {
+      if (!l.bulletins.length) return "Bulletin manquant";
+      if (!l.v) return `EP4 de ${nm(l.ymA)} manquante`;
+      const nE = l.v.resultats.filter(r => r.statut === "ecart").length, nV = l.v.resultats.filter(r => r.statut === "verif").length;
+      return nE ? `${nE} écart${nE > 1 ? "s" : ""}${nV ? `, ${nV} à vérifier` : ""}` : nV ? `${nV} à vérifier` : "Conforme";
+    };
+    couleur(PRUNE); police(11, true); T("Synthèse par mois", M, y); y += 3;
+    tableau({
+      head: [["Bulletin", "Activité (EP4)", "Résultat", "En ma défaveur", "Rappels d'anciens mois"]],
+      body: o.lignes.map(l => [propre(nm(l.ymP)), propre(l.ep4 ? nm(l.ymA) : "-"), propre(resultat(l)),
+        propre(l.v && l.v.synthese.enDefaveur ? VP.fmtE(l.v.synthese.enDefaveur) : "-"), propre(l.rappels && l.rappels.n ? (Math.abs(l.rappels.total) >= 0.01 ? VP.fmtE(l.rappels.total) : "solde nul") : "-")]),
+      foot: [[propre(`Total (${R.mois} mois)`), "", "", propre(R.defaveur ? VP.fmtE(R.defaveur) : "-"), propre(R.rappels ? VP.fmtE(R.rappels) : "-")]],
+      footStyles: { fillColor: ROSE_CLAIR, textColor: PRUNE, fontStyle: "bold" },
+      columnStyles: { 3: { halign: "right" }, 4: { halign: "right" } },
+      didParseCell: d => { if (d.section === "body" && d.column.index === 2) { const t = String(d.cell.raw); d.cell.styles.textColor = /écart/.test(t) ? ROUGE : /vérifier/.test(t) ? ORANGE : /Conforme/.test(t) ? VERT : MUET; d.cell.styles.fontStyle = "bold"; } }
+    });
+
+    const aDetailler = o.lignes.filter(l => l.v && l.v.resultats.some(r => r.statut === "ecart" || r.statut === "verif"));
+    if (aDetailler.length) {
+      y = place(y, 20);
+      couleur(PRUNE); police(11, true); T("Détail des écarts et des points à vérifier", M, y); y += 3;
+      for (const l of aDetailler) {
+        const rs = l.v.resultats.filter(r => r.statut === "ecart" || r.statut === "verif");
+        y = place(y, Math.min(70, 22 + rs.length * 17));   // titre du mois, en-tête et au moins une ligne sur la même page
+        couleur(FRAMBOISE); police(9.5, true); T(`Bulletin de ${nm(l.ymP)} (activité de ${nm(l.ymA)})`, M, y + 3); y += 5;
+        tableau({
+          head: [["", "Élément contrôlé", "Attendu", "Payé", "Écart"]],
+          body: rs.map(r => [propre(STATUT[r.statut][0]), propre(r.titre + (r.ref ? `\nRéf. : ${r.ref}` : "")), propre(r.attendu || "-"), propre(r.paye || "-"),
+            propre(r.statut === "ecart" && r.impact ? `${r.impact > 0 ? "" : "-"}${VP.fmtE(Math.abs(r.impact))}${r.estime ? "\n(estimation)" : ""}` : "-")]),
+          columnStyles: { 0: { cellWidth: 20, fontStyle: "bold" }, 1: { cellWidth: 72 }, 2: { cellWidth: 32 }, 3: { cellWidth: 34 }, 4: { halign: "right", cellWidth: 20 } },
+          didParseCell: d => { if (d.section === "body" && d.column.index === 0) d.cell.styles.textColor = rs[d.row.index].statut === "ecart" ? ROUGE : ORANGE; }
+        });
+      }
+    }
+    y = place(y, 20);
+    police(8.5); couleur(MUET);
+    doc.text(doc.splitTextToSize(propre("Chaque mois peut faire l'objet d'une demande de régularisation détaillée, à télécharger depuis l'outil (bouton « Voir le détail »). Un salaire se réclame dans un délai de 3 ans (art. L3245-1 du Code du travail)."), L - 2 * M), M, y);
+
+    const n = doc.getNumberOfPages();
+    for (let i = 1; i <= n; i++) {
+      doc.setPage(i);
+      doc.setDrawColor(...BORD); doc.setLineWidth(0.3); doc.line(M, H - 14, L - M, H - 14);
+      couleur(MUET); police(7.5);
+      T("Contrôle réalisé avec Vérif'Paie PNC (UNAC) · outil d'aide sans valeur contractuelle : seul le bulletin de paie fait foi.", M, H - 9.5);
+      T(`${i} / ${n}`, L - M, H - 9.5, { align: "right" });
+    }
+    const nom = `Verif-Paie_bilan_${premier ? premier.ymP : ""}_${dernier ? dernier.ymP : ""}.pdf`;
+    if (o.retourBlob) return { blob: doc.output("blob"), nom };
+    doc.save(nom);
+    return { nom };
+  }
+
+  root.RapportPDF = { generer, genererBilan };
 })(window);

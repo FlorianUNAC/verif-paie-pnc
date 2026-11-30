@@ -290,7 +290,7 @@
     depot.addEventListener("drop", e => { if (e.dataTransfer.files.length) lireFichiers([...e.dataTransfer.files], "#msg-import"); });
     fichier.addEventListener("change", async () => { if (fichier.files.length) await lireFichiers([...fichier.files], "#msg-import"); fichier.value = ""; });
     const da = $("#depot-auto"), fa = $("#fichiers-auto");
-    const auto = async fs => { const r = await lireFichiers(fs, "#msg-auto"); if (r.ep4 && r.bulletin) aller(4); };
+    const auto = async fs => { const r = await lireFichiers(fs, "#msg-auto"); if (r.lot) $("#bloc-lot").scrollIntoView({ behavior: "smooth", block: "start" }); else if (r.ep4 && r.bulletin) aller(4); };
     ["dragenter", "dragover"].forEach(ev => da.addEventListener(ev, e => { e.preventDefault(); da.classList.add("survol"); }));
     ["dragleave", "drop"].forEach(ev => da.addEventListener(ev, e => { e.preventDefault(); da.classList.remove("survol"); }));
     da.addEventListener("drop", e => { if (e.dataTransfer.files.length) auto([...e.dataTransfer.files]); });
@@ -357,11 +357,18 @@
   }
 
   async function lireFichiers(fichiers, zoneMsg) {
-    const msg = $(zoneMsg), bilan = [];
+    const msg = $(zoneMsg), bilan = [], lus = [];
     msg.innerHTML = "Lecture des documents…";
     for (const f of fichiers) {
+      try { lus.push({ f, r: await window.ImportAF.lireDocument(f) }); }
+      catch (e) { bilan.push(`<span style="color:var(--ecart)">${esc(f.name)} : lecture impossible (${esc(e.message || e)}).</span>`); }
+    }
+    // Plusieurs mois dans le dépôt : contrôle mois par mois et tableau récapitulatif
+    const moisB = new Set(lus.filter(x => x.r.type === "bulletin" && x.r.meta && x.r.meta.ymPaie).map(x => x.r.meta.ymPaie));
+    const moisE = new Set(lus.filter(x => x.r.type === "ep4" && x.r.entete && x.r.entete.ym).map(x => x.r.entete.ym));
+    if (moisB.size >= 2 || moisE.size >= 2) { controlerLot(lus, msg, bilan); return { lot: true, ep4: !!etat.activite.ep4, bulletin: etat.bulletin.lignes.length > 0 }; }
+    for (const { f, r } of lus) {
       try {
-        const r = await window.ImportAF.lireDocument(f);
         if (r.type === "ep4") {
           appliquerEP4(r);
           bilan.push(`<span style="color:var(--ok)"><b>EP4 de ${VP.ymLong(r.entete.ym || "")}</b> : ${r.decompte.filter(x => !x.sol).length} vol(s), ${r.activites.length} activité(s) sol, ${VP.fmtPV(r.totaux.totalPV || 0)} PV.</span>`);
@@ -454,7 +461,7 @@
     const s = v.synthese, A = v.attendu;
     const manque = s.enDefaveur > 0;
     $("#synthese").innerHTML = `
-      <div class="tuile principale"><img src="img/${manque ? "reclamation" : "pieces"}.png" alt=""><div>
+      <div class="tuile principale"><img src="img/${manque ? "reclamation" : "pieces"}.svg" alt=""><div>
         <span>${manque ? "Écart estimé en votre défaveur" : (s.enFaveur ? "Écart estimé en votre faveur" : (s.ecarts ? "Points à signaler" : "Résultat du contrôle"))}</span>
         <b>${manque ? VP.fmtE(s.enDefaveur) : (s.enFaveur ? VP.fmtE(s.enFaveur) : (s.ecarts ? s.ecarts + " écart(s)" : "Aucun écart"))}</b>
         ${manque && s.enFaveur ? `<span>et ${VP.fmtE(s.enFaveur)} en votre faveur</span>` : ""}</div></div>
@@ -486,6 +493,8 @@
         : "Téléchargez la demande de précisions : courrier à votre nom listant les points à faire confirmer par la gestion PNC, avec le détail des contrôles en annexe.";
     $("#pdf-libelle").textContent = genre === "conforme" ? "Télécharger le rapport de conformité (PDF)" : genre === "regul" ? "Télécharger la demande de régularisation (PDF)" : "Télécharger la demande de précisions (PDF)";
     $("#bloc-reclam").hidden = genre === "conforme";
+    const pl = String((etat.bulletin.meta || {}).payeLe || "").match(/(\d\d)\/(\d\d)\/(\d{4})/);
+    $("#delai-reclam").textContent = pl ? ` : pour ce bulletin payé le ${pl[0]}, jusqu'au ${pl[1]}/${pl[2]}/${+pl[3] + 3}` : ` : pour ce bulletin, jusqu'à fin ${nomMois(VP.ymAjoute(ymPaie(), 36))}`;
     $("#msg-pdf").textContent = "";
   }
 
@@ -526,6 +535,163 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
     ], totaux: {}, infos: {}, observations: [], meta: {} };
     initialiserValeurs(); aller(4);
     $("#msg-auto").innerHTML = $("#msg-import").innerHTML = `<span style="color:var(--framboise)">Exemple fictif chargé : bulletin de novembre 2026 où les PV d'octobre ont été calculées avec l'ancien coefficient.</span>`;
+  }
+
+
+  /* ---------- Contrôle de plusieurs mois ---------- */
+  let lot = null;
+  function chargerMois(ep, bs, ymP) {
+    etat.activite = { mode: "ep4", maladieLongue: false, rotations: [], ep4: null };
+    etat.bulletin = { lignes: [], totaux: {}, infos: {}, observations: [], meta: {}, sources: [] };
+    if (ep) appliquerEP4(ep);
+    [...bs].sort((a, b) => !!(a.meta || {}).complementaire - !!(b.meta || {}).complementaire).forEach(b => appliquerBulletin(b));
+    if (!bs.length && ymP) { etat.profil.anneePaie = ymP.slice(0, 4); etat.profil.moisPaie = ymP.slice(5); }
+  }
+  function rappelsAnciens(L, ymA) {
+    const r = { n: 0, total: 0, mois: [] };
+    for (const l of L) {
+      const m = String(l.code || "").match(/RAP\s*(\d{4})(\d\d)/);
+      if (!m || ["cotisation", "pas", "surnet"].includes(l.type)) continue;
+      const ym = `${m[1]}-${m[2]}`;
+      if (ym >= ymA) continue;
+      r.n++; r.total += P(l.montant) || 0; if (!r.mois.includes(ym)) r.mois.push(ym);
+    }
+    r.total = Math.round(r.total * 100) / 100; r.mois.sort();
+    return r;
+  }
+  function controlerLot(lus, msg, bilan) {
+    for (const { r } of lus) if (r.type === "ij" && !r.vide && r.ij.length) ajouterIJ(r);
+    const E = {}, B = {};
+    for (const { f, r } of lus) {
+      if (r.type === "ep4" && r.entete && r.entete.ym) {
+        if (E[r.entete.ym]) bilan.push(`<span style="color:var(--muet)">${esc(f.name)} : deuxième EP4 de ${VP.ymLong(r.entete.ym)}, seule la dernière déposée est utilisée.</span>`);
+        E[r.entete.ym] = r;
+      } else if (r.type === "bulletin") {
+        if (!r.lignes.length) { bilan.push(`<span style="color:var(--verif)">${esc(f.name)} : aucune ligne de paie reconnue.</span>`); continue; }
+        if (!r.meta || !r.meta.ymPaie) { bilan.push(`<span style="color:var(--verif)">${esc(f.name)} : mois de paie introuvable, bulletin ignoré.</span>`); continue; }
+        (B[r.meta.ymPaie] = B[r.meta.ymPaie] || []).push(r);
+      } else if (r.type === "scan") bilan.push(`<span style="color:var(--verif)">${esc(f.name)} : PDF image (scan ou photo), illisible. Utilisez le PDF d'origine.</span>`);
+    }
+    const mois = [...new Set([...Object.keys(B), ...Object.keys(E).map(k => VP.ymAjoute(k, 1))])].sort();
+    const sauve = JSON.stringify({ activite: etat.activite, bulletin: etat.bulletin });
+    const lignes = [];
+    for (const ymP of mois) {
+      const ymA = VP.ymAjoute(ymP, -1), ep = E[ymA] || null, bs = B[ymP] || [];
+      let v = null, rappels = null, jeu = null;
+      if (bs.length) {
+        chargerMois(ep, bs, ymP);
+        rappels = rappelsAnciens(etat.bulletin.lignes, ymA);
+        if (ep) {
+          v = VP.verifier(entrees(), etat.bulletin.lignes, etat.bulletin.totaux, { infos: etat.bulletin.infos, observations: etat.bulletin.observations });
+          jeu = jeuDeTest(v);
+        }
+      }
+      lignes.push({ ymP, ymA, ep4: ep, bulletins: bs, v, rappels, jeu });
+    }
+    const s0 = JSON.parse(sauve); etat.activite = s0.activite; etat.bulletin = s0.bulletin;
+    lot = { lignes, le: new Date() };
+    const dernier = [...lignes].reverse().find(l => l.v) || [...lignes].reverse().find(l => l.bulletins.length);
+    if (dernier) chargerMois(dernier.ep4, dernier.bulletins, dernier.ymP);
+    const nbC = lignes.filter(l => l.v).length;
+    bilan.unshift(`<span style="color:var(--ok)"><b>${lus.length} documents lus</b> : ${Object.values(B).reduce((n, x) => n + x.length, 0)} bulletin(s) et ${Object.keys(E).length} EP4, soit <b>${nbC} mois contrôlé(s)</b>. Le récapitulatif est juste en dessous${dernier ? ` ; ${nomMois(dernier.ymP)} est chargé dans les étapes suivantes` : ""}.</span>`);
+    msg.innerHTML = bilan.join("<br>");
+    initialiserValeurs();
+    rendreLot();
+  }
+  function resumeLot() {
+    const L = lot ? lot.lignes : [], C = L.filter(l => l.v);
+    const s = { mois: C.length, conformes: 0, ecarts: 0, verif: 0, defaveur: 0, faveur: 0, rappels: 0 };
+    for (const l of C) {
+      const y = l.v.synthese, nE = l.v.resultats.filter(r => r.statut === "ecart").length, nV = l.v.resultats.filter(r => r.statut === "verif").length;
+      if (!nE && !nV) s.conformes++;
+      s.ecarts += nE; s.verif += nV; s.defaveur += y.enDefaveur || 0; s.faveur += y.enFaveur || 0;
+    }
+    for (const l of L) if (l.rappels) s.rappels += l.rappels.total;
+    return s;
+  }
+  function rendreLot() {
+    const bloc = $("#bloc-lot");
+    if (!lot || !lot.lignes.length) { bloc.hidden = true; return; }
+    bloc.hidden = false;
+    const s = resumeLot();
+    $("#lot-synthese").innerHTML = `
+      <div class="tuile principale"><img src="img/${s.defaveur > 0 ? "reclamation" : "pieces"}.svg" alt=""><div><span>${s.defaveur > 0 ? "Écarts estimés en votre défaveur" : "Résultat sur la période"}</span><b>${s.defaveur > 0 ? VP.fmtE(s.defaveur) : (s.ecarts ? s.ecarts + " écart(s)" : "Aucun écart")}</b>${s.faveur ? `<span>et ${VP.fmtE(s.faveur)} en votre faveur</span>` : ""}</div></div>
+      <div class="tuile ok"><b>${s.conformes}<small> / ${s.mois}</small></b><span>mois conformes</span></div>
+      <div class="tuile ecart"><b>${s.ecarts}</b><span>écart(s)</span></div>
+      <div class="tuile verif"><b>${s.verif}</b><span>à vérifier</span></div>`;
+    const badge = l => {
+      if (!l.bulletins.length) return `<span class="etiq muet">Bulletin manquant</span>`;
+      if (!l.v) return `<span class="etiq muet">EP4 de ${esc(VP.ymLong(l.ymA))} manquante</span>`;
+      const nE = l.v.resultats.filter(r => r.statut === "ecart").length, nV = l.v.resultats.filter(r => r.statut === "verif").length;
+      return nE ? `<span class="etiq ecart">${nE} écart${nE > 1 ? "s" : ""}</span>${nV ? ` <span class="etiq verif">${nV} à vérifier</span>` : ""}` : nV ? `<span class="etiq verif">${nV} à vérifier</span>` : `<span class="etiq ok">Conforme</span>`;
+    };
+    $("#lot-corps").innerHTML = lot.lignes.map(l => `<tr>
+      <td><b>${esc(nomMois(l.ymP))}</b>${l.bulletins.length > 1 ? `<div class="src">+ complémentaire</div>` : ""}</td>
+      <td>${l.ep4 ? esc(nomMois(l.ymA)) : "–"}</td>
+      <td>${badge(l)}</td>
+      <td class="c">${l.v && l.v.synthese.enDefaveur ? VP.fmtE(l.v.synthese.enDefaveur) : "–"}</td>
+      <td class="c">${l.rappels && l.rappels.n ? `${Math.abs(l.rappels.total) >= 0.01 ? VP.fmtE(l.rappels.total) : `${l.rappels.n} ligne${l.rappels.n > 1 ? "s" : ""}, solde nul`}<div class="src">${l.rappels.mois.map(m => esc(nomMois(m))).join(", ")}</div>` : "–"}</td>
+      <td class="c">${l.bulletins.length ? `<button class="btn fin" type="button" data-voir="${l.ymP}">Voir le détail →</button>` : ""}</td></tr>`).join("");
+    $("#lot-pied").innerHTML = `<tr><td colspan="3"><b>Total sur ${s.mois} mois contrôlé(s)</b></td><td class="c"><b>${s.defaveur ? VP.fmtE(s.defaveur) : "–"}</b></td><td class="c">${s.rappels ? VP.fmtE(s.rappels) : "–"}</td><td></td></tr>`;
+    const premier = lot.lignes.find(l => l.bulletins.length);
+    if (premier) {
+      const lim = new Date(Date.UTC(+premier.ymP.slice(0, 4) + 3, +premier.ymP.slice(5) - 1, 1));
+      $("#lot-note").innerHTML = `Rappels d'anciens mois : sommes versées sur le bulletin pour une activité antérieure au mois contrôlé (régularisations). Un salaire se réclame pendant <b>3 ans</b> : les éléments du bulletin de ${esc(nomMois(premier.ymP))} restent réclamables jusqu'à fin ${esc(nomMois(lim.toISOString().slice(0, 7)))} environ.`;
+    }
+  }
+  function lierLot() {
+    $("#bloc-lot").addEventListener("click", e => {
+      const b = e.target.closest("[data-voir]");
+      if (b && lot) {
+        const l = lot.lignes.find(x => x.ymP === b.dataset.voir);
+        if (!l) return;
+        chargerMois(l.ep4, l.bulletins, l.ymP);
+        initialiserValeurs(); aller(4); return;
+      }
+      if (e.target.closest("#lot-pdf")) telechargerBilanLot();
+      if (e.target.closest("#lot-fermer")) { lot = null; rendreLot(); }
+    });
+  }
+  async function telechargerBilanLot() {
+    if (!lot) return;
+    const msg = $("#msg-lot");
+    msg.textContent = "Préparation du document…";
+    try {
+      const r = await window.RapportPDF.genererBilan({ lignes: lot.lignes, resume: resumeLot(), identite: etat.profil.identite || {}, nomMois });
+      msg.innerHTML = `<span style="color:var(--ok)">${esc(r.nom)} téléchargé.</span>`;
+    } catch (e) { msg.innerHTML = `<span style="color:var(--ecart)">Création du PDF impossible (${esc(e.message || e)}).</span>`; }
+  }
+
+
+  /* ---------- Données de test anonymisées ---------- */
+  // Entrées du contrôle + lignes du bulletin + résultat : de quoi rejouer le contrôle, sans nom ni matricule
+  function jeuDeTest(v) {
+    const B = etat.bulletin;
+    return JSON.parse(JSON.stringify({
+      ymPaie: ymPaie(), p: entrees(),
+      bulletin: { lignes: B.lignes, totaux: B.totaux, infos: B.infos, observations: B.observations, meta: B.meta },
+      resultats: v ? v.resultats.map(r => ({ id: r.id, groupe: r.groupe, statut: r.statut, impact: r.impact || 0, titre: r.titre })) : null
+    }));
+  }
+  function exporterTest() {
+    const id = etat.profil.identite || {}, secrets = new Set();
+    const ajoute = x => { x = String(x || "").trim(); if (x.length >= 3) [x, x.toUpperCase(), x.toLowerCase(), x.charAt(0).toUpperCase() + x.slice(1).toLowerCase()].forEach(y => secrets.add(y)); };
+    [id.nom, id.prenom, id.matricule].forEach(ajoute);
+    const mois = lot ? lot.lignes.filter(l => l.jeu).map(l => l.jeu) : (derniere ? [jeuDeTest(derniere)] : []);
+    if (!mois.length) return null;
+    for (const m of mois) {
+      const e = m.p && m.p.ep4;
+      if (e && e.entete) { [e.entete.nom, e.entete.prenom, e.entete.matricule].forEach(ajoute); delete e.entete.nom; delete e.entete.prenom; delete e.entete.matricule; }
+      if (m.p) delete m.p.identite;
+      (m.p && m.p.ij || []).forEach(x => delete x.ref);
+    }
+    let txt = JSON.stringify({ outil: "Vérif'Paie PNC", regles: VP.REGLES.maj.verifiees, exporte: new Date().toISOString().slice(0, 10), mois }, null, 1);
+    for (const x of [...secrets].sort((a, b) => b.length - a.length)) txt = txt.split(x).join("XXX");
+    const nom = `verifpaie-test-${mois[0].ymPaie}${mois.length > 1 ? "_" + mois[mois.length - 1].ymPaie : ""}.json`;
+    const url = URL.createObjectURL(new Blob([txt], { type: "application/json" }));
+    const a = document.createElement("a"); a.href = url; a.download = nom; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    return nom;
   }
 
   /* ---------- Arrêts maladie et relevés d'IJ ---------- */
@@ -708,6 +874,8 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
   function lierRetour() {
     const fTest = $("#fen-test"), fAvis = $("#fen-avis"), msg = $("#msg-avis");
     $("#test-ok").addEventListener("click", () => fTest.close());
+    document.addEventListener("click", e => { if (!e.target.closest("[data-lexique]")) return; e.preventDefault(); ouvrir($("#fen-lexique")); });
+    const mr = $("#maj-regles"); if (mr) mr.textContent = `Règles vérifiées le ${VP.fmtD(VP.REGLES.maj.verifiees)}`;
     document.addEventListener("click", e => {
       if (!e.target.closest("[data-avis]")) return;
       if (fTest.open) fTest.close();
@@ -717,6 +885,10 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
     $("#avis-partager").hidden = !partage;
     $("#avis-envoyer").textContent = RETOUR.formulaire ? "Ouvrir le formulaire" : RETOUR.email ? "Envoyer par e-mail" : (partage ? "Envoyer mon retour" : "Copier mon retour");
     $("#avis-copier").hidden = !RETOUR.formulaire && !RETOUR.email && !partage;   // évite deux boutons « Copier »
+    $("#avis-donnees").addEventListener("click", () => {
+      const nom = exporterTest();
+      $("#msg-donnees").innerHTML = nom ? `<span style="color:var(--ok)">${esc(nom)} téléchargé : joignez-le à votre retour.</span>` : `<span style="color:var(--verif)">Lancez d'abord un contrôle (EP4 et bulletin).</span>`;
+    });
     $("#avis-copier").addEventListener("click", async () => {
       if (!avisRempli()) { msg.innerHTML = `<span style="color:var(--ecart)">Répondez au moins à une question.</span>`; return; }
       msg.innerHTML = (await copierTexte(texteAvis())) ? `<span style="color:var(--ok)">Retour copié : collez-le dans un message à votre délégué UNAC.</span>` : `<span style="color:var(--ecart)">Copie impossible sur cet appareil.</span>`;
@@ -735,6 +907,6 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
     });
   }
 
-  remplirSelects(); charger(); lierChamps(); lierRotations(); lierBulletin(); lierArrets(); lierRetour(); initialiserValeurs();
+  remplirSelects(); charger(); lierChamps(); lierRotations(); lierBulletin(); lierArrets(); lierRetour(); lierLot(); initialiserValeurs();
   ouvrir($("#fen-test"));
 })();

@@ -27,7 +27,27 @@ Les documents ne quittent jamais l'appareil et ne sont pas conservés dans le d�
 - **Demande de régularisation** s'il y a un écart : courrier au nom du PNC adressé au service gestion PNC (EasyRH), tableau des écarts (attendu, payé, montant, référence de l'accord), points à confirmer, rappel de la prescription de 3 ans (art. L3245-1 du Code du travail), zone de signature ; annexes : détail des contrôles et recalcul de l'EP4.
 - **Demande de précisions** s'il n'y a que des points à vérifier.
 
-Un message d'accompagnement court est proposé pour l'envoi dans EasyRH.
+Un message d'accompagnement court est proposé pour l'envoi dans EasyRH, avec la date limite de réclamation du bulletin (3 ans après la paie).
+
+## Contrôle sur plusieurs mois
+
+Déposer d'un coup les EP4 et bulletins de plusieurs mois (une année entière, par exemple) : l'outil apparie chaque bulletin avec l'EP4 du mois précédent, fusionne les bulletins complémentaires et affiche un récapitulatif (résultat par mois, écarts en défaveur, rappels d'anciens mois reçus sur le bulletin). « Voir le détail » charge le mois dans les étapes habituelles ; « Bilan de la période » produit un PDF avec la synthèse par mois et le détail des écarts et points à vérifier.
+
+## Phase de test
+
+- Fenêtre d'information à l'ouverture, bouton « Donner mon avis » permanent et carte en fin de résultats.
+- Retour d'expérience : formulaire court, contexte du contrôle ajouté sans montant, nom ni matricule. Destination à renseigner dans `RETOUR` (`js/app.js`) : lien de formulaire ou adresse e-mail ; à défaut, partage ou copie du texte.
+- Données de test : bouton facultatif qui télécharge un fichier JSON permettant de rejouer le contrôle (entrées, lignes du bulletin, résultats). Nom, prénom et matricule sont retirés ; le fichier contient les montants de paie et les dates d'absence, il ne doit pas être publié.
+
+## Tests
+
+`npm test` (Node 20 ou plus, sans dépendance) :
+
+- `tests/regles.test.js` : coefficients, Cmt, plafonds et calcul des IJ, carence, prolongations, cumul annuel.
+- `tests/import.test.js` : classement des lignes de bulletin, lecture des relevés d'IJ ameli.
+- `tests/corpus.test.js` : rejoue les fichiers « données de test » placés dans `tests/corpus/` (dossier ignoré par git) ou dans le dossier indiqué par `VERIFPAIE_CORPUS`, et signale tout contrôle dont le statut ou le montant change.
+
+Les tests tournent à chaque envoi sur GitHub (Actions). Les barèmes sont datés dans `REGLES.maj` (`js/calc.js`) : au-delà du mois indiqué, l'outil signale que les barèmes sont à confirmer.
 
 ## Contrôles
 
@@ -55,12 +75,14 @@ Sources : Accord collectif PNC 2023-2028, chapitre B ; Accord PNC « conditions 
 - `js/import-af.js` : lecture des EP4/EP5 et des bulletins Air France.
 - `js/import-pdf.js` : classement des lignes par mot-clé et lecture générique des autres bulletins.
 - `js/app.js` : interface, mémorisation locale, rapport et réclamation.
-- `js/rapport-pdf.js` : génération du PDF (rapport de conformité ou demande de régularisation).
+- `js/rapport-pdf.js` : génération des PDF (rapport de conformité, demande de régularisation ou de précisions, bilan sur plusieurs mois).
+- `img/` : pictos et logotype vectoriels (le logotype Novotype est converti en contours : aucun fichier de police publié).
 - `vendor/` : pdf.js 3.11 (Mozilla, licence Apache 2.0), jsPDF 2.5 et jsPDF-AutoTable 3.8 (licence MIT).
 - `polices/` : sous-ensembles des polices de la charte ; `x-complement-*` : Inter (SIL OFL 1.1).
 
 ## À faire
 
+- Phase de test : réunir un panel de PNC aux profils variés (moyen-courrier, CC/CCP, temps alterné, arrêt maladie) et verser leurs données de test dans le corpus de non-régression.
 - Valider l'import sur un EP4 moyen-courrier (services de vol à plusieurs étapes, MEP).
 - Garantie mensuelle des représentants : obtenir la moyenne de référence (PNC à 100 % de même emploi et base) pour la contrôler au centime.
 - Arrêt maladie : valider le libellé et le mode de calcul (IJ brutes ou nettes) de la retenue d'IJ sur un bulletin Air France réel.

@@ -51,10 +51,18 @@
       </div>
       <label class="depot" id="depot-auto">
         <img src="img/factures.svg" alt="">
-        <span><b>Déposer l'EP4 et le bulletin</b><small>et les relevés d'IJ · PDF lus sur votre appareil</small></span>
+        <span><b>Déposer l'EP4 et le bulletin</b><small>un mois ou toute une année · relevés d'IJ acceptés · PDF lus sur votre appareil</small></span>
         <input type="file" id="fichiers-auto" accept="application/pdf,.pdf" multiple hidden>
       </label>
       <div class="msg-import" id="msg-auto"></div>
+    </div>
+    <div class="carte" id="bloc-lot" hidden>
+      <h2><span class="pastille"></span><span>Contrôle sur plusieurs mois</span></h2>
+      <p class="aide">Chaque bulletin est contrôlé avec l'EP4 du mois précédent. Ouvrez un mois pour voir le détail et télécharger sa demande de régularisation.</p>
+      <div class="synthese" id="lot-synthese"></div>
+      <div class="defile"><table class="tab-ep4 tab-lot"><thead><tr><th>Bulletin</th><th>Activité (EP4)</th><th>Résultat</th><th class="c">En votre défaveur</th><th class="c">Rappels d'anciens mois</th><th></th></tr></thead><tbody id="lot-corps"></tbody><tfoot id="lot-pied"></tfoot></table></div>
+      <p class="aide" id="lot-note" style="margin-top:10px"></p>
+      <div class="actions ecran" style="margin-top:6px"><span class="msg-import" id="msg-lot" style="margin:0"></span><div class="d"><button class="btn fin" type="button" id="lot-fermer">Masquer</button><button class="btn prim" type="button" id="lot-pdf"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Bilan de la période (PDF)</button></div></div>
     </div>
     <div class="grille">
       <div class="col">
@@ -245,6 +253,7 @@
 
   <!-- ÉTAPE 4 -->
   <section class="etape" id="etape-4">
+    <p class="aide ecran lien-lexique">HC, PV, TSV, MG… <a href="#" data-lexique>Un terme vous échappe ? Ouvrir le lexique</a></p>
     <div class="synthese" id="synthese"></div>
     <div id="resultats"></div>
     <div class="carte" style="margin-top:18px" id="bloc-doc">
@@ -267,7 +276,7 @@
       </div>
       <div id="bloc-reclam">
         <h3 class="sous-titre">Message d'accompagnement</h3>
-        <p class="aide">À envoyer depuis <b>EasyRH › Je contacte mon service gestion</b>, avec le PDF, le bulletin et l'EP4. Vous avez <b>3 ans</b> pour réclamer un salaire (art. L3245-1 du Code du travail).</p>
+        <p class="aide">À envoyer depuis <b>EasyRH › Je contacte mon service gestion</b>, avec le PDF, le bulletin et l'EP4. Vous avez <b>3 ans</b> pour réclamer un salaire (art. L3245-1 du Code du travail)<span id="delai-reclam"></span>.</p>
         <textarea id="reclam" spellcheck="true"></textarea>
         <div class="actions ecran" style="margin-top:12px"><span></span><div class="d"><button class="btn sec" id="copier" type="button">Copier le message</button></div></div>
       </div>
@@ -287,7 +296,7 @@
 <footer>
   <div class="bloc">
     <div><b>Règles appliquées.</b> Accord collectif PNC Air France 2023-2028, chapitre B (rémunération du PNC non-cadre) ; accord PNC « conditions de travail et produit » du 14 août 2026 : 1 HC = 1,115 PV en moyen-courrier et 1,10 PV en long-courrier pour l'activité à partir du 1er octobre 2026 (1,08 et 1,07 avant), primes CC/CCP révisées.</div>
-    <div><b>Outil d'aide UNAC, sans valeur contractuelle.</b> Il signale des écarts à faire vérifier par la gestion PNC ; seul le bulletin fait foi. Les montants de congés sont des estimations. Une question ? Passez à la permanence UNAC.</div>
+    <div><b>Outil d'aide UNAC, sans valeur contractuelle.</b> Il signale des écarts à faire vérifier par la gestion PNC ; seul le bulletin fait foi. Les montants de congés sont des estimations. Une question ? Passez à la permanence UNAC.<br><span id="maj-regles"></span> · <a href="#" data-lexique>Lexique des termes de paie</a></div>
   </div>
 </footer>
 
@@ -319,6 +328,11 @@
       <label class="champ"><span>Ce que vous aimeriez trouver dans l'outil</span><textarea name="idee" rows="2"></textarea></label>
       <label class="champ"><span>Pour vous recontacter (facultatif)</span><input name="contact" placeholder="Prénom, téléphone ou e-mail"></label>
       <p class="fen-note">Le message joint aussi le mois contrôlé et le bilan du contrôle (nombre d'écarts), sans montant, nom ni matricule.</p>
+      <div class="fen-encart donnees-test">
+        <b>Aider à fiabiliser l'outil (facultatif)</b>
+        <p>Si le contrôle vous a semblé faux, joignez vos données de test : elles permettent de rejouer votre contrôle et de corriger l'outil. Le fichier ne contient ni nom ni matricule, mais <b>il contient vos montants de paie</b>, ainsi que vos dates d'absence : ne l'envoyez que si vous êtes d'accord.</p>
+        <div class="ligne-donnees"><button class="btn sec" type="button" id="avis-donnees">Télécharger mes données de test</button><span class="msg-import" id="msg-donnees" style="margin:0"></span></div>
+      </div>
     </div>
     <div class="fen-actions">
       <span class="msg-import" id="msg-avis" style="margin:0"></span>
@@ -328,6 +342,17 @@
         <button class="btn prim" type="button" id="avis-envoyer">Envoyer mon retour</button>
       </div>
     </div>
+  </form>
+</dialog>
+
+<dialog class="fenetre" id="fen-lexique" aria-labelledby="lex-titre">
+  <form method="dialog">
+    <div class="fen-tete"><img src="img/verifpaie-blanc.svg" alt="Vérif'Paie PNC"><span class="badge-test">Lexique</span><button class="fen-fermer" value="fermer" type="submit" aria-label="Fermer">×</button></div>
+    <div class="fen-corps">
+      <h2 id="lex-titre">Les termes de la paie PNC</h2>
+      <dl class="lexique"><dt>EP4</dt><dd>Relevé mensuel d'activité Air France : vols, activités sol, heures créditées, primes de vol et frais de déplacement du mois.</dd><dt>HC (heure créditée)</dt><dd>Unité de décompte de l'activité, convertie en primes de vol.</dd><dt>HCV</dt><dd>Heures créditées vol : temps de vol réel de chaque étape, plus un forfait de 10 min (moyen-courrier) ou 30 min (long-courrier).</dd><dt>HCT</dt><dd>Heures créditées au titre du temps de service de vol : TSV ÷ 1,64 en moyen-courrier, ÷ 1,75 en long-courrier.</dd><dt>HCA</dt><dd>Heures créditées au titre de l'absence de la base : 4 HC par jour calendaire en moyen-courrier, temps d'absence × 5/24 en long-courrier.</dd><dt>H1, H2</dt><dd>H1 : le plus favorable entre HCV et HCT pour chaque service de vol. H2 : le plus favorable entre HCA et la somme des H1 pour la rotation.</dd><dt>TSV</dt><dd>Temps de service de vol : de la prise de service à la fin de service après le dernier vol.</dd><dt>TA</dt><dd>Temps d'absence de la base sur une rotation.</dd><dt>Cmt</dt><dd>Coefficient de majoration des étapes courtes, calculé sur le temps de vol moyen des étapes.</dd><dt>PV (prime de vol)</dt><dd>Unité de rémunération variable. 1 HC = 1,08 PV en moyen-courrier et 1,07 en long-courrier pour l'activité jusqu'à septembre 2026 ; 1,115 et 1,10 à partir d'octobre 2026.</dd><dt>PVEI</dt><dd>Valeur en euros d'une prime de vol, indiquée sur le bulletin.</dd><dt>VLD</dt><dd>Majoration des vols de longue durée (plus de 10 h de vol).</dd><dt>MG (minimum garanti)</dt><dd>Nombre minimum de PV payées : 85 PV pour un mois complet de présence (majoré en long-courrier), au prorata des jours de présence et de maladie.</dd><dt>HS (heures supplémentaires)</dt><dd>Heures créditées au-delà du seuil mensuel (75 HC à temps plein, moins 2,5 HC par jour d'absence).</dd><dt>TF</dt><dd>Traitement fixe : partie fixe du salaire, payée le mois même.</dd><dt>RAP aaaamm</dt><dd>Code du bulletin qui indique le mois concerné par une ligne : un code antérieur au mois d'activité signale un rappel ou une régularisation.</dd><dt>IJ, IJSS</dt><dd>Indemnités journalières de la Sécurité sociale versées pendant un arrêt de travail ; Air France maintient le salaire et les déduit du bulletin.</dd><dt>Carence</dt><dd>Les 3 premiers jours d'un arrêt maladie, non indemnisés par la Sécurité sociale (sauf prolongation et accident du travail) et payés par Air France.</dd><dt>Déprogrammation</dt><dd>Jour retiré du planning pour l'exercice d'un mandat de représentant du personnel, crédité de 4 HC.</dd><dt>FRP, MRP</dt><dd>Prime journée versée par jour de déprogrammation (moitié pour une demi-journée).</dd><dt>CFESS</dt><dd>Congé de formation économique, sociale et syndicale : la rémunération doit être maintenue.</dd><dt>PAS</dt><dd>Prélèvement à la source de l'impôt sur le revenu.</dd></dl>
+    </div>
+    <div class="fen-actions"><button class="btn prim" value="fermer" type="submit">Fermer</button></div>
   </form>
 </dialog>
 

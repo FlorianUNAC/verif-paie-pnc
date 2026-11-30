@@ -1,0 +1,8 @@
+{
+  "name": "verif-paie-pnc",
+  "private": true,
+  "description": "Vérif'Paie PNC : contrôle des bulletins de paie PNC Air France (UNAC), dans le navigateur",
+  "scripts": {
+    "test": "node --test"
+  }
+}

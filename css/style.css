@@ -249,6 +249,28 @@ footer a{color:var(--framboise)}
   .tuile b{font-size:24px}
 }
 
+/* Lexique */
+.lexique{margin:0;display:grid;grid-template-columns:150px 1fr;gap:8px 14px;font-size:13.5px;line-height:1.45}
+.lexique dt{font-weight:800;color:var(--prune)}
+.lexique dd{margin:0;color:var(--texte)}
+.lien-lexique{margin:-4px 0 12px;text-align:right;font-size:13px}
+.lien-lexique a,footer a[data-lexique]{color:var(--framboise);font-weight:700}
+@media (max-width:720px){.lexique{grid-template-columns:1fr;gap:2px}.lexique dd{margin-bottom:8px}.lien-lexique{text-align:left}}
+
+/* Contrôle sur plusieurs mois */
+.tab-lot{min-width:720px}
+.tab-lot td{vertical-align:middle}
+.tab-lot td.c,.tab-lot th.c{text-align:right}
+.tab-lot .src{font-size:11.5px;color:var(--muet);font-weight:400}
+.tab-lot tfoot td{border-top:2px solid var(--bord);padding-top:9px}
+.tab-lot .btn.fin{padding:4px 6px;font-size:13px;white-space:nowrap}
+.etiq{display:inline-block;border-radius:999px;padding:3px 9px;font-size:12px;font-weight:800;white-space:nowrap}
+.etiq.ok{background:var(--ok-fond);color:var(--ok)}
+.etiq.ecart{background:var(--ecart-fond);color:var(--ecart)}
+.etiq.verif{background:var(--verif-fond);color:var(--verif)}
+.etiq.muet{background:#efeaed;color:var(--muet)}
+#lot-synthese .tuile b small{font-size:16px;color:var(--muet);font-weight:700}
+
 /* Phase de test : fenêtre d'accueil, retour d'expérience */
 .fenetre{border:0;padding:0;border-radius:20px;width:min(560px,calc(100vw - 28px));max-height:calc(100vh - 28px);overflow:auto;box-shadow:0 30px 80px rgba(40,8,24,.45);color:var(--texte)}
 .fenetre::backdrop{background:rgba(48,10,28,.55);backdrop-filter:blur(3px)}
@@ -279,6 +301,8 @@ footer a{color:var(--framboise)}
 #fen-avis textarea{min-height:0;height:auto;resize:vertical}
 #fen-avis textarea[name=probleme]{height:78px}
 #fen-avis textarea[name=idee]{height:58px}
+.donnees-test .ligne-donnees{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px}
+.donnees-test .btn{padding:8px 14px;font-size:13.5px;background:#fff}
 .pastille-test{position:fixed;right:18px;bottom:18px;z-index:40;display:flex;align-items:center;gap:8px;border:0;border-radius:999px;padding:9px 16px 9px 9px;background:var(--prune);color:#fff;font-weight:800;font-size:13.5px;cursor:pointer;box-shadow:0 10px 26px rgba(79,21,48,.35)}
 .pastille-test span{background:var(--rose);border-radius:999px;padding:4px 9px;font-size:11px;letter-spacing:.05em;text-transform:uppercase}
 .pastille-test:hover{background:var(--framboise)}
@@ -290,7 +314,8 @@ footer a{color:var(--framboise)}
 @media (max-width:720px){
   .retour-carte{flex-direction:column;align-items:flex-start}
   .retour-carte img{width:80px}
-  .pastille-test{right:12px;bottom:12px;padding:8px 13px 8px 8px;font-size:12.5px}
+  .pastille-test{right:12px;bottom:12px;padding:8px 13px;font-size:12.5px}
+  .pastille-test span{display:none}
   .fen-tete img{height:16px}
 }
 @media print{
