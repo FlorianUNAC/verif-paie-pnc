@@ -19,7 +19,7 @@
     <img class="logo" src="img/logo-unac-blanc.png" alt="UNAC">
     <div>
       <h1 class="logotype"><img src="img/verifpaie-blanc.svg" alt="Vérif'Paie PNC"></h1>
-      <p>Contrôlez votre bulletin de paie Air France : heures créditées, primes de vol, heures sup, minimum garanti.</p>
+      <p>Contrôlez vos bulletins de paie Air France, sur un mois ou toute une année : heures créditées, primes de vol, heures sup, minimum garanti.</p>
       <div class="badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Tout reste sur votre appareil : rien n'est envoyé</div>
     </div>
     <img class="picto" src="img/pieces.svg" alt="">
@@ -45,13 +45,17 @@
   <section class="etape on" id="etape-1">
     <div class="carte import-auto">
       <div class="ia-texte">
-        <h2><span class="pastille"></span><span>Import automatique</span></h2>
-        <p class="aide">Déposez votre <b>EP4</b> du mois d'activité et votre <b>bulletin de paie</b> du mois suivant (PDF Air France), et vos <b>relevés d'IJ ameli</b> en cas d'arrêt maladie. L'outil remplit tout et lance le contrôle.</p>
+        <h2><span class="pastille"></span><span>Import automatique : un mois ou plusieurs</span></h2>
+        <div class="modes">
+          <div class="mode"><span class="mode-n">Un mois</span><p>L'<b>EP4</b> du mois d'activité et le <b>bulletin</b> du mois suivant.<small>Ex. : EP4 d'octobre et bulletin de novembre. Vous obtenez le rapport du mois ou la demande de régularisation.</small></p></div>
+          <div class="mode"><span class="mode-n">Plusieurs mois</span><p>Tous vos <b>EP4</b> et <b>bulletins</b> en une seule fois, jusqu'à une année.<small>Chaque bulletin est rapproché de l'EP4 du mois précédent. Vous obtenez un tableau mois par mois et un bilan PDF.</small></p></div>
+        </div>
+        <p class="aide">Sélectionnez tous les PDF Air France d'un coup, dans n'importe quel ordre. En cas d'arrêt maladie, ajoutez vos <b>relevés d'IJ ameli</b>. L'outil reconnaît chaque document et lance le contrôle.</p>
         <div class="docs" id="docs-etat"></div>
       </div>
       <label class="depot" id="depot-auto">
         <img src="img/factures.svg" alt="">
-        <span><b>Déposer l'EP4 et le bulletin</b><small>un mois ou toute une année · relevés d'IJ acceptés · PDF lus sur votre appareil</small></span>
+        <span><b>Déposer mes EP4 et bulletins</b><small>un ou plusieurs mois · sélection multiple · PDF lus sur votre appareil</small></span>
         <input type="file" id="fichiers-auto" accept="application/pdf,.pdf" multiple hidden>
       </label>
       <div class="msg-import" id="msg-auto"></div>
@@ -307,6 +311,7 @@
   <div class="fen-corps">
     <h2 id="test-titre">Cet outil est en phase de test</h2>
     <p>Vérif'Paie PNC est en cours d'essai auprès des adhérents UNAC. Ses résultats sont une aide pour vérifier votre paie : ils peuvent contenir des erreurs et <b>seul votre bulletin fait foi</b>.</p>
+    <p>Vous pouvez contrôler <b>un seul mois</b> (l'EP4 et le bulletin du mois suivant) ou déposer <b>plusieurs mois d'un coup</b> pour obtenir un bilan de la période.</p>
     <div class="fen-encart">
       <b>Votre retour d'expérience est essentiel</b>
       <p>À la fin de votre essai, dites-nous si le contrôle était juste, ce qui vous a gêné et ce qui manque. Le bouton <b>« Donner mon avis »</b> reste accessible en bas à droite de l'écran.</p>
