@@ -100,6 +100,59 @@
     $("#anneePaie").innerHTML = [y - 3, y - 2, y - 1, y, y + 1].map(a => `<option>${a}</option>`).join("");
   }
 
+  // Classe (et régime pour les CC) d'après la prime de fonction, au barème du 1er octobre 2026 (prorata du temps alterné toléré)
+  function deduirePrime(montant, fonction, ta) {
+    if (!(montant > 0)) return null;
+    const T = VP.REGLES.primesFonction, cands = [];
+    if (fonction === "CC") for (const rg of ["MC", "LC"]) for (const [cl, v] of Object.entries(T.CC[rg])) cands.push({ regime: rg, classe: cl, v });
+    if (fonction === "CCP") for (const [cl, v] of Object.entries(T.CCP)) cands.push({ regime: null, classe: cl, v });
+    const ok = cands.filter(c => Math.abs(montant - c.v) < 0.6 || (ta < 1 && Math.abs(montant - c.v * ta) < 0.6));
+    return ok.length === 1 ? ok[0] : null;
+  }
+  // Codes d'affectation vus avec une EP4 (qui fait foi) : code complet, puis préfixe, retenus seulement s'ils désignent un seul régime
+  const CLE_AFFECT = "verifpaie:affectations";
+  function apprendreAffectation(code, regime, matricule) {
+    if (!code || !regime || !matricule) return;
+    let M = {}; try { M = JSON.parse(localStorage.getItem(CLE_AFFECT) || "{}"); } catch (e) { }
+    const mat = String(matricule).replace(/\D/g, ""); let modif = false;
+    for (const k of [code, code.split(" ")[0]]) {
+      const e = M[k] = M[k] || { LC: [], MC: [] };
+      if (!e[regime].includes(mat)) { e[regime].push(mat); modif = true; }
+    }
+    if (modif) try { localStorage.setItem(CLE_AFFECT, JSON.stringify(M)); } catch (e) { }
+  }
+  function regimeAffectation(code) {
+    if (!code) return null;
+    let M = {}; try { M = JSON.parse(localStorage.getItem(CLE_AFFECT) || "{}"); } catch (e) { }
+    for (const k of [code, code.split(" ")[0]]) {
+      const e = M[k]; if (!e) continue;
+      if (e.LC.length && !e.MC.length) return "LC";
+      if (e.MC.length && !e.LC.length) return "MC";
+      return null;   // code partagé par les deux régimes : on ne déduit rien
+    }
+    return null;
+  }
+  const SOURCES = { EP4: "lu sur l'EP4", bulletin: "lu sur le bulletin", "prime de fonction": "déduit de la prime de fonction", affectation: "déduit du code d'affectation", saisi: "saisi" };
+  function majProfilDetecte() {
+    const pr = etat.profil, box = $("#profil-detecte"), det = pr.detecte || {}, po = pr.poste || {};
+    if (!box) return;
+    const vu = Object.keys(det).length || po.emploi;
+    box.hidden = !vu;
+    if (!vu) return;
+    const cap = x => String(x || "").toLowerCase().replace(/^\S/, c => c.toUpperCase());
+    const puce = (txt, src) => `<span class="puce${src ? "" : " vide"}">${esc(txt)}${src ? `<i>${esc(SOURCES[src] || src)}</i>` : ""}</span>`;
+    const regimeTxt = pr.regime === "LC" ? "Long-courrier" : "Moyen-courrier";
+    const items = [];
+    if (po.emploi) items.push(puce(cap(po.emploi), "bulletin"));
+    if (po.niveau) items.push(puce(`Niveau ${po.niveau}`, "bulletin"));
+    if (po.echelon) items.push(puce(`Échelon ${po.echelon}`, "bulletin"));
+    if (pr.fonction !== "HST") items.push(puce(`${{ HC: "Hors classe", C1: "1re classe", C2: "2e classe" }[pr.classe] || pr.classe}`, det.classe || ""));
+    if (po.contrat) items.push(puce(`${po.contrat}, ${Number(po.tauxActivite) >= 99 ? "temps plein" : `temps alterné ${po.tauxActivite} %`}`, "bulletin"));
+    if (po.affectation) items.push(puce(`Affectation ${po.affectation}`, "bulletin"));
+    items.push(det.regime ? puce(regimeTxt, det.regime) : `<span class="puce a-confirmer">${esc(regimeTxt)} ?<i>régime à confirmer</i></span>`);
+    box.innerHTML = `<b>Profil détecté</b>${items.join("")}` + (det.regime ? "" : `<small>Le bulletin n'indique pas le régime : importez l'EP4 (il fait foi) ou choisissez-le ci-dessous.</small>`);
+    const sr = $('.seg[data-champ="regime"]'); if (sr) sr.classList.toggle("a-confirmer", !det.regime && !!po.emploi);
+  }
   function majProfilUI() {
     const pr = etat.profil;
     $$(".seg[data-champ]").forEach(seg => {
@@ -121,6 +174,7 @@
     $("#mode-detail").hidden = etat.activite.mode !== "detail";
     $("#mode-ep4").hidden = etat.activite.mode !== "ep4";
     document.body.classList.toggle("mode-ep4", etat.activite.mode === "ep4" && !!etat.activite.ep4);
+    majProfilDetecte();
     majDocs();
   }
 
@@ -130,7 +184,8 @@
       el.addEventListener("input", () => {
         etat.profil[id] = el.value;
         if (id === "primeFonction") etat.profil.primeManuelle = el.value !== "";
-        if (["moisPaie", "anneePaie", "classe"].includes(id)) { if (id !== "primeFonction") etat.profil.primeManuelle = false; majProfilUI(); }
+        if (id === "classe" || id === "tempsAlterne") (etat.profil.detecte = etat.profil.detecte || {})[id === "classe" ? "classe" : "temps"] = "saisi";
+        if (["moisPaie", "anneePaie", "classe", "tempsAlterne"].includes(id)) { if (id !== "primeFonction") etat.profil.primeManuelle = false; majProfilUI(); }
         sauver(); majRecap();
       });
     });
@@ -147,6 +202,7 @@
     $$(".seg[data-champ]").forEach(seg => seg.addEventListener("click", e => {
       const b = e.target.closest("button"); if (!b) return;
       const k = seg.dataset.champ;
+      if (["regime", "fonction"].includes(k)) (etat.profil.detecte = etat.profil.detecte || {})[k] = "saisi";
       if (k === "mode") { etat.activite.mode = b.dataset.v; if (b.dataset.v === "detail" && !etat.activite.rotations.length) ajouterRotation(); }
       else { etat.profil[k] = b.dataset.v; if (k !== "mode") etat.profil.primeManuelle = false; }
       majProfilUI(); rendreRotations(); rendreEP4(); sauver(); majRecap();
@@ -331,16 +387,36 @@
     }
     arretsDesObservations(b.observations || []);
     const pr = etat.profil;
+    // Bulletin d'un autre adhérent que celui en cours : on repart de son identité et de son profil
+    const id0 = pr.identite || {}, mat = x => String(x || "").replace(/\D/g, "");
+    const autre = m.matricule && mat(id0.matricule) ? mat(m.matricule) !== mat(id0.matricule) : (m.nom && id0.nom && norm(m.nom) !== norm(id0.nom));
+    if (autre) { pr.identite = {}; pr.detecte = {}; pr.classe = "C2"; }
+    const id = pr.identite = pr.identite || {}, cap = x => String(x || "").toLowerCase().replace(/(^|[\s-])\S/g, c => c.toUpperCase());
+    if (!id.nom && m.nom) id.nom = String(m.nom).toUpperCase();
+    if (!id.prenom && m.prenom) id.prenom = cap(m.prenom);
+    if (!id.matricule && m.matricule) id.matricule = m.matricule;
+    const det = pr.detecte = pr.detecte || {};
+    pr.poste = { emploi: m.emploi || "", niveau: m.niveau || "", echelon: m.echelon || "", contrat: m.contrat || "", affectation: m.affectation || "", tauxActivite: m.tauxActivite || 100 };
     if (m.ymPaie) { pr.anneePaie = m.ymPaie.slice(0, 4); pr.moisPaie = m.ymPaie.slice(5); }
     const fixe = etat.bulletin.lignes.find(l => l.type === "fixe");
     if (fixe) { const tx = P(fixe.taux); pr.tf = Math.abs(tx - 30) < 0.001 && P(fixe.nombre) ? fixe.nombre : fixe.montant; }
     const pv = etat.bulletin.lignes.find(l => l.type === "pv");
     if (b.infos && b.infos.pvei) pr.pvei = fr(b.infos.pvei); else if (pv && P(pv.taux)) pr.pvei = pv.taux;
     const E = String(m.emploi || "").toUpperCase();
-    if (E) pr.fonction = /PRINCIPAL|CCP/.test(E) ? "CCP" : /CHEF DE CABINE|^CC\b/.test(E) ? "CC" : "HST";
+    if (E) { pr.fonction = /PRINCIPAL|CCP/.test(E) ? "CCP" : /CHEF DE CABINE|^CC\b/.test(E) ? "CC" : "HST"; det.fonction = "bulletin"; }
     const pf = etat.bulletin.lignes.find(l => l.type === "fonction");
     if (pf) { pr.primeFonction = pf.montant; pr.primeManuelle = true; } else pr.primeManuelle = false;
-    if (m.tauxActivite) { const ta = Number(m.tauxActivite); pr.tempsAlterne = ta >= 99 ? "" : ta > 82 ? "26" : ta > 72 ? "23" : "20"; }
+    if (m.tauxActivite) { const ta = Number(m.tauxActivite); pr.tempsAlterne = ta >= 99 ? "" : ta > 82 ? "26" : ta > 72 ? "23" : "20"; det.temps = "bulletin"; }
+    // Classe CC/CCP (et régime pour les CC) d'après le montant de la prime de fonction
+    if (pf && (pr.fonction === "CC" || pr.fonction === "CCP")) {
+      const r = deduirePrime(P(pf.montant), pr.fonction, (Number(m.tauxActivite) || 100) / 100);
+      if (r) { pr.classe = r.classe; det.classe = "prime de fonction"; if (r.regime && det.regime !== "EP4") { pr.regime = r.regime; det.regime = "prime de fonction"; } }
+    }
+    // Régime : l'EP4 fait foi ; à défaut, code d'affectation déjà rencontré avec une EP4 sur cet appareil
+    if (det.regime !== "EP4" && det.regime !== "prime de fonction") {
+      const ra = regimeAffectation(m.affectation);
+      if (ra) { pr.regime = ra; det.regime = "affectation"; } else if (det.regime !== "saisi") det.regime = "";
+    }
     return fusion ? "fusion" : "ok";
   }
 
@@ -356,7 +432,7 @@
     if (!id.prenom && h.prenom) id.prenom = cap(h.prenom);
     if (!id.matricule && h.matricule) id.matricule = h.matricule;
     if (!id.base && h.base) id.base = h.base;
-    if (e.regime) etat.profil.regime = e.regime;
+    if (e.regime) { etat.profil.regime = e.regime; (etat.profil.detecte = etat.profil.detecte || {}).regime = "EP4"; }
     const ymB = etat.bulletin.meta && etat.bulletin.meta.ymPaie;
     if (e.entete && e.entete.ym && !ymB) { const y = VP.ymAjoute(e.entete.ym, 1); etat.profil.anneePaie = y.slice(0, 4); etat.profil.moisPaie = y.slice(5); }
   }
@@ -383,7 +459,8 @@
           const etatB = appliquerBulletin(r);
           if (etatB === "doublon") { bilan.push(`<span style="color:var(--muet)">${esc(f.name)} : bulletin déjà importé.</span>`); continue; }
           const genre = r.meta.complementaire ? "Bulletin complémentaire" : "Bulletin";
-          bilan.push(`<span style="color:var(--ok)"><b>${genre}${r.meta.ymPaie ? " de " + VP.ymLong(r.meta.ymPaie) : ""}</b> : ${r.lignes.length} lignes${r.infos.pvei ? `, PV à ${VP.fmtE(r.infos.pvei)}` : ""}${etatB === "fusion" ? ", ajouté au bulletin du même mois" : ""}.</span>` + (r.format !== "af" ? " Format non Air France : vérifiez la nature de chaque ligne." : ""));
+          bilan.push(`<span style="color:var(--ok)"><b>${genre}${r.meta.ymPaie ? " de " + VP.ymLong(r.meta.ymPaie) : ""}</b> : ${r.lignes.length} lignes${r.infos.pvei ? `, PV à ${VP.fmtE(r.infos.pvei)}` : ""}${etatB === "fusion" ? ", ajouté au bulletin du même mois" : ""}.</span>` + (r.format !== "af" ? " Format non Air France : vérifiez la nature de chaque ligne." : "") +
+            (r.meta.emploi && etatB !== "fusion" ? ` <span style="color:var(--muet)">Profil : ${esc(String(r.meta.emploi).toLowerCase())}${r.meta.niveau ? `, niveau ${esc(r.meta.niveau)}` : ""}${r.meta.echelon ? `, échelon ${esc(r.meta.echelon)}` : ""}${r.meta.contrat ? `, ${esc(r.meta.contrat)}` : ""}${Number(r.meta.tauxActivite) < 99 ? `, temps alterné ${r.meta.tauxActivite} %` : ""}.</span>` : ""));
         } else if (r.type === "ij") {
           if (r.vide || !r.ij.length) { bilan.push(`<span style="color:var(--muet)">${esc(f.name)} : relevé de l'Assurance Maladie sans indemnité journalière${r.meta.periode ? ` du ${VP.fmtD(r.meta.periode.du)} au ${VP.fmtD(r.meta.periode.au)}` : ""}.</span>`); continue; }
           const nv = ajouterIJ(r), tot = r.ij.reduce((s, x) => s + x.brut, 0);
@@ -464,8 +541,13 @@
   /* ---------- Résultats ---------- */
   function majResultats() {
     const v = VP.verifier(entrees(), etat.bulletin.lignes, etat.bulletin.totaux, { infos: etat.bulletin.infos, observations: etat.bulletin.observations });
-    if (v.attendu.regimeCorrige && etat.profil.regime !== v.attendu.regime) { etat.profil.regime = v.attendu.regime; majProfilUI(); sauver(); }   // régime lu sur l'EP4
+    if (v.attendu.regimeCorrige && etat.profil.regime !== v.attendu.regime) { etat.profil.regime = v.attendu.regime; (etat.profil.detecte = etat.profil.detecte || {}).regime = "EP4"; majProfilUI(); sauver(); }   // régime lu sur l'EP4
+    if (v.attendu.regimeEP4) apprendreAffectation((etat.bulletin.meta || {}).affectation, v.attendu.regimeEP4, (etat.profil.identite || {}).matricule);
     const s = v.synthese, A = v.attendu;
+    // Régime non confirmé (bulletin seul, code d'affectation inconnu) : le contrôle suppose le régime du profil
+    const ar = $("#alerte-regime"), det = etat.profil.detecte || {};
+    ar.hidden = !(etat.bulletin.meta && etat.bulletin.meta.emploi && !det.regime && !A.ep4);
+    if (!ar.hidden) ar.innerHTML = `<b>Régime à confirmer</b> : le bulletin n'indique pas si l'adhérent est moyen ou long-courrier. Le contrôle est fait en <b>${A.regime === "LC" ? "long" : "moyen"}-courrier</b> (1 HC = ${VP.fmtC(A.coef)} PV). Importez son EP4, qui fait foi, ou corrigez le régime dans le profil avant de remettre un document. <button class="btn fin" type="button" data-aller="1">Vérifier le profil</button>`;
     const manque = s.enDefaveur > 0;
     $("#synthese").innerHTML = `
       <div class="tuile principale"><img src="img/${manque ? "reclamation" : "pieces"}.svg" alt=""><div>

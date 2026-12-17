@@ -249,6 +249,21 @@
           const lt = lignes.find(l => l.c.some(c => c.s === "D'ACTIVITE"));
           const ct = lt && lt.c.find(c => /^\d{2,3}$/.test(c.s)); res.meta.tauxActivite = ct ? Number(ct.s) : 100;
         }
+        // Identité (ligne d'en-tête « matricule / … / AAAAMM / NOM / PRÉNOM / ») ; le n° de sécurité sociale n'est jamais lu
+        const lid = lignes.find(l => /^\d{7,8} \/ .*\/ \d{6} \/ [^/]+ \/ [^/]+ \/?$/.test(l.texte));
+        if (lid) { const m = lid.texte.match(/^(\d{7,8}) \/ .*\/ \d{6} \/ ([^/]+?) \/ ([^/]+?) \/?$/); if (m) { res.meta.matricule = m[1]; res.meta.nom = m[2].trim(); res.meta.prenom = m[3].trim(); } }
+        // Affectation et matricule (cartouche « S.A GERANT / AFFECTATION / MATRICULE »)
+        const tous = lignes.flatMap(l => l.c), hA = tous.find(c => c.s === "AFFECTATION"), hM = tous.find(c => c.s === "MATRICULE");
+        if (hA) {
+          const lhA = lignes.find(l => l.c.includes(hA));
+          const lv2 = lignes.find(l => l.v > lhA.v && l.v - lhA.v < 25 && l.c.some(c => Math.abs(centre(c) - centre(hA)) < 25));
+          if (lv2) {
+            const a = lv2.c.find(c => Math.abs(centre(c) - centre(hA)) < 25);
+            if (a && /^[A-Z0-9][A-Z0-9 .-]{1,11}$/.test(a.s)) res.meta.affectation = a.s.trim();
+            const mm = hM && lv2.c.find(c => Math.abs(centre(c) - centre(hM)) < 25 && /^\d{7,8}$/.test(c.s));
+            if (mm && !res.meta.matricule) res.meta.matricule = mm.s;
+          }
+        }
         // Observations (congés et absences)
         const io = lignes.findIndex(l => l.c.some(c => c.s === "OBSERVATIONS :"));
         if (io >= 0) for (const l of lignes.slice(io, io + 8)) for (const c of l.c) {

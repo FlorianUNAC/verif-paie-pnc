@@ -347,7 +347,7 @@
     const sgmmJour = (tf + primeFonction + n(p.moyennePV12)) / 30;
 
     return {
-      regime, regimeProfil, regimeCorrige, coef, coefAncien, nouveauCoef: p.ymActivite >= NOUVEAU_COEF, ep4: !!ep4, coefEP4: kEP4, recalcul,
+      regime, regimeProfil, regimeCorrige, regimeEP4, coef, coefAncien, nouveauCoef: p.ymActivite >= NOUVEAU_COEF, ep4: !!ep4, coefEP4: kEP4, recalcul,
       rotations, hcVolR, hcVolD, hcSolR, hcSolD, hcR, hcD, hNuit,
       pvHC, pvNuit, pv10, unites10, pvMaladie, pvActivite, pvActiviteAncien, regimeAutre, coefAutre, pvActiviteAutre,
       arrets: AR, jMaladie, jAT,

@@ -394,3 +394,14 @@ footer a{color:var(--framboise)}
 .docs-boutons{margin-top:14px;justify-content:flex-start!important;gap:10px;flex-wrap:wrap}
 @media (max-width:720px){.del-ajout{grid-template-columns:1fr 1fr}.bd-actions{margin-left:0}}
 @media print{.barre-delegue,.note-suivi{display:none!important}}
+
+/* Profil détecté à l'import */
+.profil-detecte{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:2px 0 14px;padding:10px 12px;border-radius:12px;background:var(--rose-clair);font-size:13px}
+.profil-detecte>b{color:var(--prune);margin-right:4px}
+.profil-detecte small{flex-basis:100%;color:var(--verif);font-size:12px;margin-top:2px}
+.puce{display:inline-flex;align-items:baseline;gap:5px;padding:3px 9px;border-radius:999px;background:#fff;color:var(--texte);font-weight:700}
+.puce i{font-style:normal;font-weight:400;font-size:11px;color:var(--muet)}
+.puce.vide i{display:none}
+.puce.a-confirmer{background:#fff6cc;color:#7a5a00}
+.puce.a-confirmer i{color:#7a5a00}
+.seg.a-confirmer{box-shadow:0 0 0 2px #f2c94c}
