@@ -17,7 +17,7 @@
   const ICONES = { ok: "✓", ecart: "!", verif: "?", info: "i" };
   const X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 
-  const CHAMPS_PROFIL = ["moisPaie", "anneePaie", "classe", "tempsAlterne", "tf", "pvei", "primeFonction", "moyennePV12"];
+  const CHAMPS_PROFIL = ["moisPaie", "anneePaie", "classe", "tempsAlterne", "dfs", "tf", "pvei", "primeFonction", "moyennePV12"];
   const CHAMPS_ACTIVITE = ["hcVolR", "hcVolD", "nuit", "vols10", "joursSol", "demiJoursSol", "reserves", "elearning", "conges", "maladie", "at", "inaptitude", "sansSolde", "joursNonPayesFixe", "hcvCC"];
 
   const auj = new Date();
@@ -62,7 +62,7 @@
   function entrees() {
     const pr = etat.profil, ac = etat.activite;
     return {
-      regime: pr.regime, fonction: pr.fonction, classe: pr.classe, tempsAlterne: pr.tempsAlterne,
+      regime: pr.regime, fonction: pr.fonction, classe: pr.classe, tempsAlterne: pr.tempsAlterne, dfs: pr.dfs || "",
       ymPaie: ymPaie(), ymActivite: ymActivite(),
       tf: P(pr.tf) || 0, pvei: P(pr.pvei) || 0, primeFonction: pr.primeFonction, moyennePV12: P(pr.moyennePV12) || 0,
       mode: ac.mode, hcVolR: ac.hcVolR, hcVolD: ac.hcVolD, nuit: ac.nuit,
@@ -149,6 +149,7 @@
     if (pr.fonction !== "HST") items.push(puce(`${{ HC: "Hors classe", C1: "1re classe", C2: "2e classe" }[pr.classe] || pr.classe}`, det.classe || ""));
     if (po.contrat) items.push(puce(`${po.contrat}, ${Number(po.tauxActivite) >= 99 ? "temps plein" : `temps alterné ${po.tauxActivite} %`}`, "bulletin"));
     if (po.affectation) items.push(puce(`Affectation ${po.affectation}`, "bulletin"));
+    if (pr.dfs) items.push(puce(pr.dfs === "refusee" ? "DFS refusée" : "DFS acceptée", det.dfsSaisi ? "saisi" : (det.dfs || "")));
     items.push(det.regime ? puce(regimeTxt, det.regime) : `<span class="puce a-confirmer">${esc(regimeTxt)} ?<i>régime à confirmer</i></span>`);
     box.innerHTML = `<b>Profil détecté</b>${items.join("")}` + (det.regime ? "" : `<small>Le bulletin n'indique pas le régime : importez l'EP4 (il fait foi) ou choisissez-le ci-dessous.</small>`);
     const sr = $('.seg[data-champ="regime"]'); if (sr) sr.classList.toggle("a-confirmer", !det.regime && !!po.emploi);
@@ -184,6 +185,7 @@
       el.addEventListener("input", () => {
         etat.profil[id] = el.value;
         if (id === "primeFonction") etat.profil.primeManuelle = el.value !== "";
+        if (id === "dfs") (etat.profil.detecte = etat.profil.detecte || {}).dfsSaisi = true;
         if (id === "classe" || id === "tempsAlterne") (etat.profil.detecte = etat.profil.detecte || {})[id === "classe" ? "classe" : "temps"] = "saisi";
         if (["moisPaie", "anneePaie", "classe", "tempsAlterne"].includes(id)) { if (id !== "primeFonction") etat.profil.primeManuelle = false; majProfilUI(); }
         sauver(); majRecap();
@@ -369,7 +371,7 @@
       B.lignes = B.lignes.concat(nouvelles);
       const tb = B.totaux || {};
       B.totaux = { brut: add(tb.brut, t.brut), cotisations: add(tb.cotisations, t.cotisations), netAvantImpot: add(tb.netAvantImpot, t.netAvantImpot ?? t.netBulletin), netPaye: add(tb.netPaye, t.netPaye),
-        brutSS: add(tb.brutSS, t.brutSS), pas: add(tb.pas, t.pas), pasBase: add(tb.pasBase, t.pasBase), pasTaux: tb.pasTaux ?? t.pasTaux, pasMention: tb.pasMention || t.pasMention,
+        brutSS: Math.max(P(tb.brutSS) || 0, P(t.brutSS) || 0) || "", brutSSAnnuel: t.brutSSAnnuel ?? tb.brutSSAnnuel, pas: add(tb.pas, t.pas), pasBase: add(tb.pasBase, t.pasBase), pasTaux: tb.pasTaux ?? t.pasTaux, pasMention: tb.pasMention || t.pasMention,
         // le cartouche « Mensuel » du dernier bulletin du mois reprend le net imposable de tout le mois
         netImposable: Math.max(P(tb.netImposable) || 0, P(t.netImposable) || 0) || "", netImposableAnnuel: t.netImposableAnnuel ?? tb.netImposableAnnuel };
       const inf = B.infos || {};
@@ -380,13 +382,14 @@
       }
       B.infos = inf;
       B.observations = (B.observations || []).concat((b.observations || []).filter(o => !(B.observations || []).some(x => x.du === o.du && x.libelle === o.libelle)));
+      B.cotisations = (B.cotisations || []).concat(b.cotisations || []);
       if (!m.complementaire) B.meta = { ...B.meta, ...m };
       B.sources = sources.concat([{ signature, complementaire: !!m.complementaire }]);
     } else {
       B.lignes = nouvelles;
       B.totaux = { brut: t.brut, cotisations: t.cotisations, netAvantImpot: t.netAvantImpot ?? t.netBulletin, netPaye: t.netPaye,
-        brutSS: t.brutSS, pas: t.pas, pasBase: t.pasBase, pasTaux: t.pasTaux, pasMention: t.pasMention, netImposable: t.netImposable, netImposableAnnuel: t.netImposableAnnuel };
-      B.infos = b.infos || {}; B.observations = b.observations || []; B.meta = m;
+        brutSS: t.brutSS, brutSSAnnuel: t.brutSSAnnuel, pas: t.pas, pasBase: t.pasBase, pasTaux: t.pasTaux, pasMention: t.pasMention, netImposable: t.netImposable, netImposableAnnuel: t.netImposableAnnuel };
+      B.infos = b.infos || {}; B.observations = b.observations || []; B.meta = m; B.cotisations = b.cotisations || [];
       B.sources = [{ signature, complementaire: !!m.complementaire }];
     }
     arretsDesObservations(b.observations || []);
@@ -394,7 +397,7 @@
     // Bulletin d'un autre adhérent que celui en cours : on repart de son identité et de son profil
     const id0 = pr.identite || {}, mat = x => String(x || "").replace(/\D/g, "");
     const autre = m.matricule && mat(id0.matricule) ? mat(m.matricule) !== mat(id0.matricule) : (m.nom && id0.nom && norm(m.nom) !== norm(id0.nom));
-    if (autre) { pr.identite = {}; pr.detecte = {}; pr.classe = "C2"; }
+    if (autre) { pr.identite = {}; pr.detecte = {}; pr.classe = "C2"; pr.dfs = ""; $("#dfs").value = ""; }
     const id = pr.identite = pr.identite || {}, cap = x => String(x || "").toLowerCase().replace(/(^|[\s-])\S/g, c => c.toUpperCase());
     if (!id.nom && m.nom) id.nom = String(m.nom).toUpperCase();
     if (!id.prenom && m.prenom) id.prenom = cap(m.prenom);
@@ -544,8 +547,11 @@
 
   /* ---------- Résultats ---------- */
   function majResultats() {
-    const v = VP.verifier(entrees(), etat.bulletin.lignes, etat.bulletin.totaux, { infos: etat.bulletin.infos, observations: etat.bulletin.observations });
+    const v = VP.verifier(entrees(), etat.bulletin.lignes, etat.bulletin.totaux, { infos: etat.bulletin.infos, observations: etat.bulletin.observations, cotisations: etat.bulletin.cotisations });
     if (v.attendu.regimeCorrige && etat.profil.regime !== v.attendu.regime) { etat.profil.regime = v.attendu.regime; (etat.profil.detecte = etat.profil.detecte || {}).regime = "EP4"; majProfilUI(); sauver(); }   // régime lu sur l'EP4
+    // DFS : un abattement constaté sur le bulletin indique que l'adhérent l'a acceptée (sauf choix saisi dans le profil)
+    const rd = v.resultats.find(r => r.id === "dfs"), dt = etat.profil.detecte = etat.profil.detecte || {};
+    if (rd && ["pleine", "partielle"].includes(rd.dfsMode) && !dt.dfsSaisi && etat.profil.dfs !== "appliquee") { etat.profil.dfs = "appliquee"; dt.dfs = "bulletin"; $("#dfs").value = "appliquee"; sauver(); return majResultats(); }
     if (v.attendu.regimeEP4) apprendreAffectation((etat.bulletin.meta || {}).affectation, v.attendu.regimeEP4, (etat.profil.identite || {}).matricule);
     const s = v.synthese, A = v.attendu;
     // Régime non confirmé (bulletin seul, code d'affectation inconnu) : le contrôle suppose le régime du profil
@@ -563,7 +569,7 @@
       <div class="tuile ecart"><b>${s.ecarts}</b><span>écart(s)</span></div>
       <div class="tuile verif"><b>${s.verif}</b><span>à vérifier</span></div>`;
 
-    const ordre = ["Primes de vol", "Heures supplémentaires", "Concordance EP4 ↔ bulletin", "Immobilisations sol et délégation", "Contrôle de l'EP4", "Éléments fixes", "Absences", "Arrêt maladie", "Calcul des lignes", "Totaux", "Prélèvement à la source", "À savoir"];
+    const ordre = ["Primes de vol", "Heures supplémentaires", "Concordance EP4 ↔ bulletin", "Immobilisations sol et délégation", "Contrôle de l'EP4", "Éléments fixes", "Absences", "Arrêt maladie", "Calcul des lignes", "Totaux", "Cotisations et DFS", "Prélèvement à la source", "À savoir"];
     const groupes = ordre.map(g => [g, v.resultats.filter(r => r.groupe === g)]).filter(([, l]) => l.length);
     $("#resultats").innerHTML = groupes.length ? groupes.map(([g, l]) => `<div class="groupe-res">${g}</div>` + l.map(r => `
       <div class="res ${r.statut}"><span class="ic">${ICONES[r.statut]}</span>
@@ -713,7 +719,7 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
         chargerMois(ep, bs, ymP);
         rappels = rappelsAnciens(etat.bulletin.lignes, ymA);
         if (ep) {
-          v = VP.verifier(entrees(), etat.bulletin.lignes, etat.bulletin.totaux, { infos: etat.bulletin.infos, observations: etat.bulletin.observations });
+          v = VP.verifier(entrees(), etat.bulletin.lignes, etat.bulletin.totaux, { infos: etat.bulletin.infos, observations: etat.bulletin.observations, cotisations: etat.bulletin.cotisations });
           jeu = jeuDeTest(v);
         }
       }

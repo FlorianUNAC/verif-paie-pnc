@@ -32,6 +32,9 @@
       plafonds: [["2025-04-01", 41.47], ["2026-02-01", 41.95], ["2026-07-01", 42.97]],   // 1,4 Smic, selon la date de début de l'arrêt
       maintienJours: 180, effectifsJours: 90           // Air France : maintien du salaire 180 jours par année civile
     },                                      // barème kilométrique domicile - base appliqué par Air France
+    // Déduction forfaitaire spécifique (DFS) du personnel navigant de l'aviation civile : taux réduit d'un point par an depuis 2023, nul en 2033
+    dfs: { plafond: 7600, taux: [["2022", 30], ["2023", 29], ["2024", 28], ["2025", 27], ["2026", 26], ["2027", 25], ["2028", 24], ["2029", 23], ["2030", 22], ["2031", 21], ["2032", 20], ["2033", 0]] },
+    pass: [["2025", 3925], ["2026", 4005]],             // plafond mensuel de la Sécurité sociale
     // Prélèvement à la source : grille des taux par défaut, métropole (CGI art. 204 H, III ; BOI-BAREME-000037), base mensuelle < borne → taux %
     pasGrille: [
       ["2025-05", [[1620, 0], [1683, 0.5], [1791, 1.3], [1911, 2.1], [2042, 2.9], [2151, 3.5], [2294, 4.1], [2714, 5.3], [3107, 7.5], [3539, 9.9], [3983, 11.9], [4648, 13.8], [5574, 15.8], [6974, 17.9], [8711, 20], [12091, 24], [16376, 28], [25706, 33], [55062, 38], [Infinity, 43]]],
@@ -74,6 +77,10 @@
     return ymActivite >= NOUVEAU_COEF ? c.apres : c.avant;
   }
   function ancienCoef(regime) { return (REGLES.coef[regime] || REGLES.coef.MC).avant; }
+  function tauxDFS(ymPaie) { const t = REGLES.dfs.taux.filter(([a]) => a <= String(ymPaie || "").slice(0, 4)).pop(); return t ? t[1] : null; }
+  function passMensuel(ymPaie) { const t = REGLES.pass.filter(([a]) => a <= String(ymPaie || "").slice(0, 4)).pop(); return t ? t[1] : null; }
+  // Frais professionnels exonérés de cotisations (libellés Air France détaillés ou abrégés)
+  const nonSoumis = lib => { const L = String(lib || "").toUpperCase(); return /N\.?\s?SOUMIS|NON SOUMIS/.test(L) || (/EXO/.test(L) && !/NON EXO/.test(L)); };
   // Taux par défaut du prélèvement à la source pour une base mensuelle, selon le mois de versement (null avant mai 2025)
   function tauxParDefaut(base, ymPaie) {
     const g = REGLES.pasGrille.filter(([d]) => d <= (ymPaie || "")).pop();
@@ -796,7 +803,82 @@
       }
     }
 
-    /* 7 bis. Prélèvement à la source de l'impôt sur le revenu */
+    /* 7 bis. Assiette des cotisations, DFS et montant des cotisations */
+    const GC = "Cotisations et DFS", cots = (docs && docs.cotisations) || [];
+    const brutT = parseNombre(t.brut), brutSS = parseNombre(t.brutSS);
+    let soumis = NaN, abatt = NaN;
+    if (isFinite(brutT) && brutT > 0 && isFinite(brutSS) && brutSS > 0) {
+      const gains = L.filter(l => !["cotisation", "pas", "surnet"].includes(l.type));
+      const ns = gains.filter(l => nonSoumis(l.libelle)).reduce((x, l) => x + (val(l, "montant") || 0), 0);
+      soumis = brutT - ns; abatt = soumis - brutSS;
+      const tx = tauxDFS(p.ymPaie), attendu = tx ? soumis * tx / 100 : 0, tol = Math.max(15, soumis * 0.005);
+      const pleine = tx && Math.abs(abatt - attendu) <= tol, aucune = Math.abs(abatt) <= tol, partielle = tx && !pleine && !aucune && abatt > 0 && abatt < attendu;
+      const ytd = parseNombre(t.brutSSAnnuel), plafondImpossible = tx && isFinite(ytd) && ytd + REGLES.dfs.plafond < REGLES.dfs.plafond * 100 / tx;
+      const choix = p.dfs || "", base = `Salaire soumis ${fmtE(soumis)} (brut ${fmtE(brutT)} − frais exonérés ${fmtE(ns)}) ; base des cotisations (brut Sécurité sociale) : ${fmtE(brutSS)}`;
+      const retraite = " Refuser la DFS augmente les cotisations, mais aussi le salaire retenu pour la retraite du régime général.";
+      let statut = "ok", titre, detail;
+      if (pleine) {
+        titre = `DFS appliquée : abattement de ${fmtN(tx)} % (${fmtE(abatt)})`;
+        detail = `${base}, soit ${fmtE(soumis)} − ${fmtN(tx)} %. L'abattement est plafonné à ${fmtE(REGLES.dfs.plafond)} par an.`;
+        if (choix === "refusee") { statut = "verif"; titre = `DFS appliquée (${fmtE(abatt)} d'abattement) alors que l'adhérent l'a refusée`; detail += " Le refus doit être enregistré par la gestion PNC : sans lui, la base des cotisations (et des droits retraite du régime général) est réduite." + retraite; }
+      } else if (partielle) {
+        titre = `DFS : plafond annuel atteint ce mois-ci (abattement de ${fmtE(abatt)})`;
+        detail = `${base}. L'abattement de ${fmtN(tx)} % aurait été de ${fmtE(attendu)} : il est limité au reliquat du plafond de ${fmtE(REGLES.dfs.plafond)} par an.`;
+        if (choix === "refusee") { statut = "verif"; titre = `DFS appliquée (${fmtE(abatt)}) alors que l'adhérent l'a refusée`; detail += retraite; }
+      } else if (aucune) {
+        if (choix === "appliquee" && plafondImpossible) { statut = "verif"; titre = "DFS acceptée mais aucun abattement appliqué"; detail = `${base}. Le plafond de ${fmtE(REGLES.dfs.plafond)} ne peut pas encore être atteint à ce stade de l'année (brut Sécurité sociale cumulé : ${fmtE(ytd)}) : l'abattement de ${fmtN(tx)} % (${fmtE(attendu)}) manque, ce qui augmente les cotisations du mois.`; }
+        else {
+          titre = choix === "refusee" ? "DFS refusée : cotisations sur tout le salaire soumis" : choix === "appliquee" ? "DFS : plafond annuel déjà atteint, pas d'abattement ce mois-ci" : (plafondImpossible ? "Pas de DFS : l'adhérent l'a refusée" : "Pas d'abattement DFS ce mois-ci");
+          detail = `${base} : aucun abattement.` + (choix || plafondImpossible ? "" : ` Soit l'adhérent a refusé la DFS, soit le plafond de ${fmtE(REGLES.dfs.plafond)} par an est déjà atteint : précisez-le dans le profil.`);
+          if (!choix && !plafondImpossible) statut = "info";
+        }
+      } else {
+        statut = "verif"; titre = `Base des cotisations inexpliquée (${fmtE(brutSS)})`;
+        detail = `${base}. L'écart (${fmtE(abatt)}) ne correspond ni à l'absence de DFS ni à un abattement de ${fmtN(tx || 0)} %. Demandez le détail du calcul de l'assiette à la gestion PNC.`;
+      }
+      add({ id: "dfs", groupe: GC, statut, impact: 0, titre, detail, dfsMode: pleine ? "pleine" : partielle ? "partielle" : aucune ? "aucune" : "inexpliquee", attendu: pleine || partielle ? fmtE(soumis - abatt) : fmtE(soumis), paye: fmtE(brutSS) });
+    }
+    if (cots.length && isFinite(brutSS)) {
+      const princ = cots.filter(c => !c.code);
+      // Cotisations Urssaf : base = brut Sécurité sociale
+      const urssaf = princ.filter(c => /Maladie|ACCIDENT DU TRAVAIL|d[ée]plafonn|FAMILLE|Ch[ôo]mage/i.test(c.libelle) && !/Compl[ée]mentaire|CRPN|Pr[ée]voyance|Suppl[ée]mentaire/i.test(c.libelle) && c.base !== null);
+      if (urssaf.length) {
+        const faux = urssaf.filter(c => Math.abs(c.base - brutSS) > 0.05);
+        add({ id: "assiette", groupe: GC, statut: faux.length ? "verif" : "ok", impact: 0,
+          titre: faux.length ? `Base de ${faux.length} cotisation(s) différente du brut Sécurité sociale` : `Cotisations Urssaf calculées sur ${fmtE(brutSS)}`,
+          detail: faux.length ? faux.map(c => `${c.libelle} : base ${fmtE(c.base)}`).join(" · ") + ` (attendu ${fmtE(brutSS)}).` : `Maladie, accidents du travail, vieillesse déplafonnée, famille et chômage : base = brut Sécurité sociale (${fmtE(brutSS)}).` });
+      }
+      // Vieillesse plafonnée : base = brut SS dans la limite du plafond mensuel
+      const pl = princ.find(c => /plafonn[ée]e$/i.test(c.libelle) && !/d[ée]plafonn/i.test(c.libelle)), PASS = passMensuel(p.ymPaie);
+      if (pl && PASS && !cots.some(c => c.code && /plafonn[ée]e$/i.test(c.libelle) && !/d[ée]plafonn/i.test(c.libelle))) {
+        const att = Math.min(brutSS, PASS), ok = Math.abs(pl.base - att) <= 0.05;
+        add({ id: "plafond", groupe: GC, statut: ok ? "ok" : "verif", impact: 0, titre: ok ? `Vieillesse plafonnée sur ${fmtE(att)}` : `Vieillesse plafonnée : base ${fmtE(pl.base)} au lieu de ${fmtE(att)}`,
+          detail: `Base = brut Sécurité sociale dans la limite du plafond mensuel (${fmtE(PASS)}).` });
+      }
+      // CRPN : base = brut hors frais professionnels (soumis ou non), sans abattement DFS
+      const crpn = princ.find(c => /Fond de retraite/i.test(c.libelle) && c.base !== null);
+      if (crpn && isFinite(brutT)) {
+        const frais = L.filter(l => ["ir", "transport"].includes(l.type)).reduce((x, l) => x + (val(l, "montant") || 0), 0), att = arr(brutT - frais), ok = Math.abs(crpn.base - att) <= 0.05;
+        add({ id: "crpn", groupe: GC, statut: ok ? "ok" : "verif", impact: 0, titre: ok ? `Retraite CRPN calculée sur ${fmtE(att)}` : `Base de la retraite CRPN : ${fmtE(crpn.base)} au lieu de ${fmtE(att)}`,
+          detail: `Brut ${fmtE(brutT)} − frais professionnels ${fmtE(frais)} (repas, transport, véhicule) = ${fmtE(att)} ; la DFS ne s'applique pas à cette base.` });
+      }
+      // Montant de chaque cotisation = base × taux salarial
+      const avecTaux = cots.filter(c => c.base !== null && c.taux !== null && c.salarie !== null);
+      if (avecTaux.length) {
+        const faux = avecTaux.filter(c => Math.abs(Math.abs(c.base * c.taux / 100) - Math.abs(c.salarie)) > 0.025);
+        add({ id: "cotcalc", groupe: GC, statut: faux.length ? "verif" : "ok", impact: 0,
+          titre: faux.length ? `${faux.length} cotisation(s) mal calculée(s)` : `Calcul juste sur les ${avecTaux.length} cotisations avec taux`,
+          detail: faux.length ? faux.map(c => `${c.libelle} : ${fmtE(c.base)} × ${fmtN(c.taux)} % = ${fmtE(Math.abs(c.base * c.taux / 100))}, retenu ${fmtE(Math.abs(c.salarie))}`).join(" · ") : "Base × taux salarial = part salarié, ligne par ligne." });
+      }
+      const tc = parseNombre(t.cotisations);
+      if (isFinite(tc)) {
+        const sm = -cots.reduce((x, c) => x + (c.salarie || 0), 0), ok = Math.abs(sm - Math.abs(tc)) <= 0.05;
+        add({ id: "cottotal", groupe: GC, statut: ok ? "ok" : "verif", impact: 0, titre: ok ? `Total des cotisations salariales juste (${fmtE(Math.abs(tc))})` : `Total des cotisations : ${fmtE(Math.abs(tc))} au lieu de ${fmtE(sm)}`,
+          detail: "Somme des parts salariales des lignes de cotisations." });
+      }
+    }
+
+    /* 7 ter. Prélèvement à la source de l'impôt sur le revenu */
     const GP = "Prélèvement à la source";
     const pasM = Math.abs(parseNombre(t.pas)), pasB = parseNombre(t.pasBase), pasT = parseNombre(t.pasTaux), netImp = parseNombre(t.netImposable);
     const navi = parseNombre(t.netAvantImpot), npaye = parseNombre(t.netPaye), mention = String(t.pasMention || "");
@@ -854,6 +936,8 @@
       arret: "Code de la sécurité sociale, art. R323-1 (carence) ; Air France : maintien du salaire 180 jours par année civile", ijcpam: "Code de la sécurité sociale, art. R323-4 et R323-5 (plafond 1,4 Smic)",
       ijretenue: "Relevé d'indemnités journalières de l'Assurance Maladie ; maintien du salaire Air France",
       garrep: "Accord droit syndical Exploitation aérienne 2023-2027 : garantie mensuelle de rémunération", cfess: "Code du travail, art. L2145-6",
+      dfs: "Arrêté du 20/12/2002 (frais professionnels) ; CGI, annexe IV, art. 5 ; BOSS, frais professionnels : DFS de l'aviation civile (26 % en 2026, plafond 7 600 €)", assiette: "Code de la sécurité sociale, art. L242-1",
+      plafond: "Code de la sécurité sociale, art. L241-3 (plafond de la Sécurité sociale)", crpn: "CRPN : assiette des cotisations du personnel navigant", cotcalc: "Bulletin de paie", cottotal: "Bulletin de paie",
       conges: "AC PNC 2023-2028, chap. B, art. 5.7", maladie: "AC PNC 2023-2028, chap. C, art. 2.1", brut: "Bulletin de paie", net: "Bulletin de paie",
       pascalc: "CGI, art. 204 A et 204 H (taux transmis par l'administration fiscale)", pasbase: "CGI, art. 204 F (assiette : net imposable)", pasnet: "Bulletin de paie",
       pastaux: "CGI, art. 204 H, III ; BOI-BAREME-000037 (grille des taux par défaut)" };
@@ -862,10 +946,10 @@
     const enDefaveur = ecarts.filter(r => (r.impact || 0) > 0).reduce((s, r) => s + r.impact, 0);
     const enFaveur = ecarts.filter(r => (r.impact || 0) < 0).reduce((s, r) => s - r.impact, 0);
     // Ce que l'écart représente en net : cotisations salariales et prélèvement à la source aux taux de ce bulletin (estimation)
-    const brutSS = parseNombre(t.brutSS), cotT = Math.abs(parseNombre(t.cotisations));
+    const cotT = Math.abs(parseNombre(t.cotisations)), baseCot = isFinite(soumis) && soumis > 0 ? soumis : brutSS;
     let net = null;
-    if (enDefaveur > 0 && isFinite(brutSS) && brutSS > 0 && isFinite(cotT) && cotT < brutSS) {
-      const tauxCotis = cotT / brutSS, partImposable = isFinite(netImp) && netImp > 0 ? netImp / brutSS : 1 - tauxCotis, tx = isFinite(pasT) ? pasT / 100 : 0;
+    if (enDefaveur > 0 && isFinite(baseCot) && baseCot > 0 && isFinite(cotT) && cotT < baseCot) {
+      const tauxCotis = cotT / baseCot, partImposable = isFinite(netImp) && netImp > 0 ? Math.min(1, netImp / baseCot) : 1 - tauxCotis, tx = isFinite(pasT) ? pasT / 100 : 0;
       net = { montant: arr(enDefaveur * (1 - tauxCotis - partImposable * tx)), tauxCotis: arr(tauxCotis * 100, 1), tauxPAS: isFinite(pasT) ? pasT : null };
     }
     return { attendu: A, resultats: res, synthese: {
@@ -890,7 +974,7 @@
   function fmtH(x) { return nf2.format(arr(x, 2)); }
   function fmtHM(x) { const m = Math.round(n(x) * 60); return Math.floor(m / 60) + "h" + String(m % 60).padStart(2, "0"); }
 
-  const VP = { REGLES, NOUVEAU_COEF, tauxParDefaut, parseNombre, ymAjoute, ymLong, coefPVHC, cmt, majoration10h, calculRotation, calculAttendu, verifier, recalculEP4, coefEP4, analyseArrets, plafondIJ, ijNetJour, fmtD,
+  const VP = { REGLES, NOUVEAU_COEF, tauxParDefaut, tauxDFS, passMensuel, parseNombre, ymAjoute, ymLong, coefPVHC, cmt, majoration10h, calculRotation, calculAttendu, verifier, recalculEP4, coefEP4, analyseArrets, plafondIJ, ijNetJour, fmtD,
     primeFonctionReference, fmtE, fmtPV, fmtC, fmtH, fmtHM, fmtN };
   if (typeof module !== "undefined" && module.exports) module.exports = VP; else root.VP = VP;
 })(typeof window !== "undefined" ? window : globalThis);

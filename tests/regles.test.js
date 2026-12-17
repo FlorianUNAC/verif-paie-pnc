@@ -143,3 +143,29 @@ test("écart en défaveur : estimation du net après cotisations et prélèvemen
   proche(s.net.montant, s.enDefaveur * (1 - 0.25 - 0.775 * 0.10), 0.011);
   assert.equal(s.net.tauxPAS, 10);
 });
+
+test("DFS du personnel navigant : taux par année et plafond mensuel de la Sécurité sociale", () => {
+  assert.equal(VP.tauxDFS("2025-12"), 27); assert.equal(VP.tauxDFS("2026-11"), 26); assert.equal(VP.tauxDFS("2033-01"), 0);
+  assert.equal(VP.passMensuel("2026-11"), 4005);
+});
+
+test("assiette des cotisations selon la DFS (acceptée, refusée, plafond atteint) et calcul des cotisations", () => {
+  const lignes = [{ libelle: "TRAITEMENT FIXE", type: "fixe", nombre: "", taux: "", montant: "3 700,00" },
+    { libelle: "IND. REPAS N.SOUMIS SS/N.FISC.", type: "ir", nombre: "", taux: "", montant: "300,00" }];
+  const cot = base => [{ code: "", libelle: "Sécurité Sociale déplafonnée", base, taux: 0.4, salarie: -Math.round(base * 0.4) / 100, employeur: null },
+    { code: "", libelle: "FAMILLE", base, taux: null, salarie: null, employeur: -100 },
+    { code: "", libelle: "Complémentaire Fond de retraite", base: 3700, taux: 8.51, salarie: -314.87, employeur: null }];
+  const ctrl = (brutSS, dfs) => {
+    const c = cot(brutSS), tc = -c.reduce((x, y) => x + (y.salarie || 0), 0);
+    return VP.verifier(Object.assign(profilSansEP4("MC", "80,00"), { dfs, ymPaie: "2026-03" }), lignes, { brut: 4000, brutSS, cotisations: tc.toFixed(2), brutSSAnnuel: brutSS * 3 }, { cotisations: c }).resultats;
+  };
+  const r = (rs, id) => rs.find(x => x.id === id);
+  const avecDFS = ctrl(2738, "");                                   // 3 700 × (1 − 26 %)
+  assert.equal(r(avecDFS, "dfs").dfsMode, "pleine"); assert.equal(r(avecDFS, "dfs").statut, "ok");
+  assert.equal(r(avecDFS, "assiette").statut, "ok"); assert.equal(r(avecDFS, "crpn").statut, "ok");
+  assert.equal(r(avecDFS, "cotcalc").statut, "ok"); assert.equal(r(avecDFS, "cottotal").statut, "ok");
+  assert.equal(r(ctrl(2738, "refusee"), "dfs").statut, "verif");      // abattement alors que la DFS est refusée
+  assert.equal(r(ctrl(3700, "refusee"), "dfs").statut, "ok");
+  assert.equal(r(ctrl(3700, "appliquee"), "dfs").statut, "verif");    // mars : le plafond de 7 600 € ne peut pas être atteint
+  assert.equal(r(ctrl(3300, ""), "dfs").dfsMode, "partielle");
+});

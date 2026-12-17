@@ -274,7 +274,7 @@
       for (const l of lignes) {
         const t = l.texte, T = sansAccent(t);
         if (l.c.some(c => c.s === "Éléments de revenu brut")) { section = "brut"; cols = colsDe(l, [["Quantité", "nombre"], ["Valeur unitaire", "taux"], ["Montant", "montant"]]); continue; }
-        if (/Cotisations et contributions sociales/.test(t)) { section = "cotis"; cols = null; continue; }
+        if (/cotisations et contributions sociales/i.test(t) && /Base/.test(t)) { section = "cotis"; cols = colsDe(l, [["Base", "base"], ["Taux salarial", "taux"], ["Part salarié", "salarie"], ["Part employeur", "employeur"]]); continue; }
         if (/^Autres éléments de paie/.test(t)) { section = "autres"; cols = colsDe(l, [["Quantité", "nombre"], ["Valeur unitaire", "taux"], ["Montant", "montant"]]); continue; }
         if (/^COMMENTAIRES/.test(T)) { section = "comment"; continue; }
         const nums = l.c.map(c => nbFR(c.s)).filter(x => x !== null);
@@ -301,7 +301,7 @@
             return d && d[1] < 25 ? nbFR(d[0].s) : null;
           };
           const ni = col(/^NET IMPOSABLE$/), pm = col(/^IMPOT PRELEVE/);
-          if (/^ANNUEL/.test(T)) { if (ni !== null) res.totaux.netImposableAnnuel = ni; if (pm !== null) res.totaux.pasAnnuel = Math.abs(pm); continue; }
+          if (/^ANNUEL/.test(T)) { if (ni !== null) res.totaux.netImposableAnnuel = ni; if (pm !== null) res.totaux.pasAnnuel = Math.abs(pm); const bs = col(/^BRUT SECURITE SOCIALE$/); if (bs !== null) res.totaux.brutSSAnnuel = bs; continue; }
           if (ni !== null) res.totaux.netImposable = ni;
           if (pm !== null) res.totaux.pasMois = Math.abs(pm);
           const hdr = lignes.find(x => x.c.some(c => /^Net (à payer|payé)/.test(c.s)));
@@ -310,6 +310,16 @@
           if (cNet) res.totaux.netPaye = nbFR(cNet.s);
           const vals = l.c.filter(c => nbFR(c.s) !== null);
           if (vals[0]) res.totaux.brutSS = nbFR(vals[0].s);
+          continue;
+        }
+        if (section === "cotis") {
+          // Lignes de cotisations : base, taux salarial, part salarié, part employeur (pour contrôler l'assiette et les montants)
+          const code = l.c.filter(c => c.u < 65).map(c => c.s).join(" ");
+          const lib = l.c.filter(c => c.u >= 65 && nbFR(c.s) === null && /[A-Za-zÀ-ÿ]/.test(c.s)).map(c => c.s).join(" ");
+          const valeurs = l.c.filter(c => c.u >= 65 && nbFR(c.s) !== null);
+          if (!lib || !valeurs.length || /^TOTAL|^ALLEGEMENT/.test(sansAccent(lib))) continue;
+          const o = cols && cols.length ? rangerFin(cols, valeurs) : {};
+          (res.cotisations = res.cotisations || []).push({ code, libelle: lib, base: nbFR(o.base ?? ""), taux: nbFR(o.taux ?? ""), salarie: nbFR(o.salarie ?? ""), employeur: nbFR(o.employeur ?? "") });
           continue;
         }
         if (section === "brut" || section === "autres" || section === "comment") {
