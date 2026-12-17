@@ -450,10 +450,27 @@
     quitterExemple();
     const msg = $(zoneMsg), bilan = [], lus = [];
     msg.innerHTML = "Lecture des documents…";
-    for (const f of fichiers) {
-      try { lus.push({ f, r: await window.ImportAF.lireDocument(f) }); }
+    const estImage = f => /^image\//.test(f.type) || /\.(png|jpe?g|webp|heic|heif|gif|bmp)$/i.test(f.name);
+    const images = fichiers.filter(estImage), scans = [];
+    const avance = (quoi, i, n, p) => { msg.innerHTML = `Lecture ${quoi} ${n > 1 ? `${i + 1}/${n} ` : ""}: reconnaissance du texte… ${Math.round((p || 0) * 100)} %`; };
+    for (const f of fichiers.filter(f => !estImage(f))) {
+      try { const r = await window.ImportAF.lireDocument(f); if (r.type === "scan") scans.push(f); else lus.push({ f, r }); }
       catch (e) { bilan.push(`<span style="color:var(--ecart)">${esc(f.name)} : lecture impossible (${esc(e.message || e)}).</span>`); }
     }
+    // Captures d'écran et PDF scannés : texte reconnu sur l'appareil, puis mêmes lecteurs que pour les PDF d'origine
+    const capture = res => {
+      res.erreurs.forEach(x => bilan.push(`<span style="color:var(--ecart)">${esc(x.nom)} : ${esc(x.erreur)}.</span>`));
+      for (const r of res.docs) {
+        const nom = r.capture.noms.join(", ");
+        if (r.type === "ep4" && !(r.entete && r.entete.ym && r.totaux && r.totaux.totalPV)) { bilan.push(`<span style="color:var(--verif)">${esc(nom)} : EP4 en capture d'écran, tableau des vols illisible. Demandez à l'adhérent le PDF de son EP4 (MyPeopleDoc ou CrewWeb).</span>`); continue; }
+        if (r.type === "inconnu") { bilan.push(`<span style="color:var(--verif)">${esc(nom)} : document non reconnu. Une capture doit montrer le haut de la page (« Bulletin de paie » et « Éléments de revenu brut »), nette et sans zoom.</span>`); continue; }
+        lus.push({ f: { name: nom }, r });
+      }
+    };
+    try {
+      for (const f of scans) capture(await window.ImportImage.lireScanPDF(f, (i, n, p) => avance(`du PDF scanné ${f.name}, page`, i, n, p)));
+      if (images.length) capture(await window.ImportImage.lireCaptures(images, (i, n, p) => avance("de la capture", i, n, p)));
+    } catch (e) { bilan.push(`<span style="color:var(--ecart)">Reconnaissance du texte impossible (${esc(e.message || e)}).</span>`); }
     // Plusieurs mois dans le dépôt : contrôle mois par mois et tableau récapitulatif
     const moisB = new Set(lus.filter(x => x.r.type === "bulletin" && x.r.meta && x.r.meta.ymPaie).map(x => x.r.meta.ymPaie));
     const moisE = new Set(lus.filter(x => x.r.type === "ep4" && x.r.entete && x.r.entete.ym).map(x => x.r.entete.ym));
@@ -468,6 +485,7 @@
           const etatB = appliquerBulletin(r);
           if (etatB === "doublon") { bilan.push(`<span style="color:var(--muet)">${esc(f.name)} : bulletin déjà importé.</span>`); continue; }
           const genre = r.meta.complementaire ? "Bulletin complémentaire" : "Bulletin";
+          if (r.capture) { etat.bulletin.meta.capture = { noms: r.capture.noms, doutes: r.capture.doutes.slice(0, 12), nbDoutes: r.capture.doutes.length }; sauver(); }
           bilan.push(`<span style="color:var(--ok)"><b>${genre}${r.meta.ymPaie ? " de " + VP.ymLong(r.meta.ymPaie) : ""}</b> : ${r.lignes.length} lignes${r.infos.pvei ? `, PV à ${VP.fmtE(r.infos.pvei)}` : ""}${etatB === "fusion" ? ", ajouté au bulletin du même mois" : ""}.</span>` + (r.format !== "af" ? " Format non Air France : vérifiez la nature de chaque ligne." : "") +
             (r.meta.emploi && etatB !== "fusion" ? ` <span style="color:var(--muet)">Profil : ${esc(String(r.meta.emploi).toLowerCase())}${r.meta.niveau ? `, niveau ${esc(r.meta.niveau)}` : ""}${r.meta.echelon ? `, échelon ${esc(r.meta.echelon)}` : ""}${r.meta.contrat ? `, ${esc(r.meta.contrat)}` : ""}${Number(r.meta.tauxActivite) < 99 ? `, temps alterné ${r.meta.tauxActivite} %` : ""}.</span>` : ""));
         } else if (r.type === "ij") {
@@ -475,7 +493,8 @@
           const nv = ajouterIJ(r), tot = r.ij.reduce((s, x) => s + x.brut, 0);
           const du = r.ij.map(x => x.du).sort()[0], au = r.ij.map(x => x.au).sort().pop();
           bilan.push(`<span style="color:var(--ok)"><b>Relevé d'IJ</b> : ${r.ij.length} versement(s) du ${VP.fmtD(du)} au ${VP.fmtD(au)}, ${VP.fmtE(tot)} brut${nv < r.ij.length ? ` (${r.ij.length - nv} déjà importé(s))` : ""}.</span>`);
-        } else if (r.type === "scan") bilan.push(`<span style="color:var(--verif)">${esc(f.name)} : PDF image (scan ou photo), illisible. Utilisez le PDF d'origine.</span>`);
+        }
+        if (r.capture) bilan.push(`<span style="color:var(--verif)">Lu sur ${r.capture.noms.length > 1 ? "des captures" : "une capture"} : ${r.capture.doutes.length ? `${r.capture.doutes.length} montant(s) lu(s) avec un doute, ` : ""}relisez les lignes à l'étape « Bulletin » avant de remettre un document.</span>`);
       } catch (e) { bilan.push(`<span style="color:var(--ecart)">${esc(f.name)} : lecture impossible (${esc(e.message || e)}).</span>`); }
     }
     msg.innerHTML = bilan.join("<br>");
@@ -557,6 +576,9 @@
     if (v.attendu.regimeEP4) apprendreAffectation((etat.bulletin.meta || {}).affectation, v.attendu.regimeEP4, (etat.profil.identite || {}).matricule);
     const s = v.synthese, A = v.attendu;
     // Régime non confirmé (bulletin seul, code d'affectation inconnu) : le contrôle suppose le régime du profil
+    const cap = (etat.bulletin.meta || {}).capture, ac = $("#alerte-capture");
+    ac.hidden = !cap;
+    if (cap) ac.innerHTML = `<b>Bulletin lu sur ${cap.noms.length > 1 ? "des captures d'écran" : "une capture d'écran"}</b> : la reconnaissance du texte peut se tromper sur un chiffre ou une virgule.${cap.nbDoutes ? ` ${cap.nbDoutes} montant(s) lu(s) avec un doute (${cap.doutes.map(esc).join(", ")}${cap.nbDoutes > cap.doutes.length ? "…" : ""}).` : ""} Comparez les lignes avec la capture avant de remettre un document. <button class="btn fin" type="button" data-aller="3">Relire les lignes</button>`;
     const ar = $("#alerte-regime"), det = etat.profil.detecte || {};
     ar.hidden = !(etat.bulletin.meta && etat.bulletin.meta.emploi && !det.regime && !A.ep4);
     if (!ar.hidden) ar.innerHTML = `<b>Régime à confirmer</b> : le bulletin n'indique pas si l'adhérent est moyen ou long-courrier. Le contrôle est fait en <b>${A.regime === "LC" ? "long" : "moyen"}-courrier</b> (1 HC = ${VP.fmtC(A.coef)} PV). Importez son EP4, qui fait foi, ou corrigez le régime dans le profil avant de remettre un document. <button class="btn fin" type="button" data-aller="1">Vérifier le profil</button>`;

@@ -281,7 +281,12 @@
       for (const l of lignes) {
         const t = l.texte, T = sansAccent(t);
         if (l.c.some(c => c.s === "Éléments de revenu brut")) { section = "brut"; cols = colsDe(l, [["Quantité", "nombre"], ["Valeur unitaire", "taux"], ["Montant", "montant"]]); continue; }
-        if (/cotisations et contributions sociales/i.test(t) && /Base/.test(t)) { section = "cotis"; cols = colsDe(l, [["Base", "base"], ["Taux salarial", "taux"], ["Part salarié", "salarie"], ["Part employeur", "employeur"]]); continue; }
+        if (/cotisations\s?et\s?contributions\s?sociales/i.test(t.replace(/\s+/g, " "))) {
+          // Colonnes repérées sur l'en-tête ; à défaut (capture d'écran mal lue), positions habituelles du bulletin Air France
+          section = "cotis"; cols = colsDe(l, [["Base", "base"], ["Taux salarial", "taux"], ["Part salarié", "salarie"], ["Part employeur", "employeur"]]);
+          if (cols.length < 3) cols = [{ cle: "base", fin: 387 }, { cle: "taux", fin: 449 }, { cle: "salarie", fin: 500 }, { cle: "employeur", fin: 562 }];
+          continue;
+        }
         if (/^Autres éléments de paie/.test(t)) { section = "autres"; cols = colsDe(l, [["Quantité", "nombre"], ["Valeur unitaire", "taux"], ["Montant", "montant"]]); continue; }
         if (/^COMMENTAIRES/.test(T)) { section = "comment"; continue; }
         const nums = l.c.map(c => nbFR(c.s)).filter(x => x !== null);
@@ -400,7 +405,7 @@
   function detecter(pages) {
     const t = pages.map(items => items.map(i => i.str).join(" ")).join(" ");
     if (/FEUILLE (HORAIRE|DE DECOMPTE) D'ACTIVITE|CARNET DE VOL - EP5|NAVIGANT EP4/.test(t)) return "ep4";
-    if (/BULLETIN DE PAIE/.test(t) && /Éléments de revenu brut/.test(t)) return "bulletin-af";
+    if (/BULLETIN DE PAIE/i.test(t) && /[ÉE]l[ée]ments de revenu brut/i.test(t)) return "bulletin-af";
     if (/indemnit[ée]s journali[èe]res/i.test(t) && /(Assurance Maladie|ameli|CPAM|Caisse Primaire)/i.test(t) && !/BULLETIN DE PAIE/.test(t)) return "ij";
     return "autre";
   }
