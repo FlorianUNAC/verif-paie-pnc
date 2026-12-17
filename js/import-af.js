@@ -227,6 +227,13 @@
       const tout = lignes.map(l => l.texte).join("\n");
       section = null; cols = null;
       if (/BULLETIN DE PAIE COMPLEMENTAIRE/.test(tout)) res.meta.complementaire = true;
+      // Mention de la DFS (déduction forfaitaire spécifique) imprimée sur le bulletin : refus ou application
+      for (const l of lignes) {
+        const T = sansAccent(l.texte);
+        if (!/\bDFS\b|DEDUCTION FORFAITAIRE|ABATTEMENT (POUR )?FRAIS|ABATTEMENT DE \d|FRAIS PROFESSIONNELS DE \d/.test(T)) continue;
+        if (/REFUS|RENON|SANS (APPLICATION|ABATTEMENT|DFS)|NON APPLIQU|PAS D.ABATTEMENT/.test(T)) { res.meta.dfs = "refusee"; res.meta.dfsMention = l.texte.trim(); }
+        else if (!res.meta.dfs && /APPLIQU|ACCEPT|OPTION|\d{2} ?%/.test(T)) { res.meta.dfs = "appliquee"; res.meta.dfsMention = l.texte.trim(); }
+      }
       const paye = tout.match(/PAYE LE : (\d\d)\/(\d\d)\/(\d{4})/); if (paye) res.meta.payeLe = `${paye[1]}/${paye[2]}/${paye[3]}`;
       const per = tout.match(/PERIODE DU (\d\d)\/(\d\d)\/(\d{4})/);
       if (!res.meta.ymPaie) {

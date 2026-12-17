@@ -132,7 +132,7 @@
     }
     return null;
   }
-  const SOURCES = { EP4: "lu sur l'EP4", bulletin: "lu sur le bulletin", "prime de fonction": "déduit de la prime de fonction", affectation: "déduit du code d'affectation", saisi: "saisi" };
+  const SOURCES = { EP4: "lu sur l'EP4", bulletin: "lu sur le bulletin", mention: "mention du bulletin", "prime de fonction": "déduit de la prime de fonction", affectation: "déduit du code d'affectation", saisi: "saisi" };
   function majProfilDetecte() {
     const pr = etat.profil, box = $("#profil-detecte"), det = pr.detecte || {}, po = pr.poste || {};
     if (!box) return;
@@ -405,6 +405,8 @@
     const det = pr.detecte = pr.detecte || {};
     pr.poste = { emploi: m.emploi || "", niveau: m.niveau || "", echelon: m.echelon || "", contrat: m.contrat || "", affectation: m.affectation || "", tauxActivite: m.tauxActivite || 100 };
     if (m.ymPaie) { pr.anneePaie = m.ymPaie.slice(0, 4); pr.moisPaie = m.ymPaie.slice(5); }
+    // DFS : la mention imprimée en bas du bulletin fait foi (sauf choix saisi à la main)
+    if (m.dfs && !det.dfsSaisi) { pr.dfs = m.dfs; det.dfs = "mention"; det.dfsMention = m.dfsMention || ""; const sel = $("#dfs"); if (sel) sel.value = m.dfs; }
     const fixe = etat.bulletin.lignes.find(l => l.type === "fixe");
     if (fixe) { const tx = P(fixe.taux); pr.tf = Math.abs(tx - 30) < 0.001 && P(fixe.nombre) ? fixe.nombre : fixe.montant; }
     const pv = etat.bulletin.lignes.find(l => l.type === "pv");
@@ -551,7 +553,7 @@
     if (v.attendu.regimeCorrige && etat.profil.regime !== v.attendu.regime) { etat.profil.regime = v.attendu.regime; (etat.profil.detecte = etat.profil.detecte || {}).regime = "EP4"; majProfilUI(); sauver(); }   // régime lu sur l'EP4
     // DFS : un abattement constaté sur le bulletin indique que l'adhérent l'a acceptée (sauf choix saisi dans le profil)
     const rd = v.resultats.find(r => r.id === "dfs"), dt = etat.profil.detecte = etat.profil.detecte || {};
-    if (rd && ["pleine", "partielle"].includes(rd.dfsMode) && !dt.dfsSaisi && etat.profil.dfs !== "appliquee") { etat.profil.dfs = "appliquee"; dt.dfs = "bulletin"; $("#dfs").value = "appliquee"; sauver(); return majResultats(); }
+    if (rd && ["pleine", "partielle"].includes(rd.dfsMode) && !dt.dfsSaisi && dt.dfs !== "mention" && etat.profil.dfs !== "appliquee") { etat.profil.dfs = "appliquee"; dt.dfs = "bulletin"; $("#dfs").value = "appliquee"; sauver(); return majResultats(); }
     if (v.attendu.regimeEP4) apprendreAffectation((etat.bulletin.meta || {}).affectation, v.attendu.regimeEP4, (etat.profil.identite || {}).matricule);
     const s = v.synthese, A = v.attendu;
     // Régime non confirmé (bulletin seul, code d'affectation inconnu) : le contrôle suppose le régime du profil

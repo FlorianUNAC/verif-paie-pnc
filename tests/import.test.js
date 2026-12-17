@@ -63,3 +63,12 @@ test("en-tête du bulletin : emploi, niveau, échelon, contrat, temps de travail
   assert.equal(m.matricule, "12345678"); assert.equal(m.nom, "MARTIN"); assert.equal(m.prenom, "CAMILLE"); assert.equal(m.affectation, "IM AB");
   assert.ok(!JSON.stringify(m).includes("199999999999999"));
 });
+
+test("mention de la DFS en bas du bulletin : refus ou application", () => {
+  const it = (s, y) => ({ str: s, transform: [7, 0, 0, 7, 70, y], width: s.length * 4 });
+  const base = [it("BULLETIN DE PAIE", 779), it("PERIODE DU 01/11/2026 AU 30/11/2026", 761)];
+  assert.equal(AF.lireBulletinAF([base.concat([it("REFUS DE LA DEDUCTION FORFAITAIRE SPECIFIQUE", 60)])]).meta.dfs, "refusee");
+  assert.equal(AF.lireBulletinAF([base.concat([it("Salarié ayant renoncé à la DFS", 60)])]).meta.dfs, "refusee");
+  assert.equal(AF.lireBulletinAF([base.concat([it("ABATTEMENT DE 26 % POUR FRAIS PROFESSIONNELS APPLIQUE", 60)])]).meta.dfs, "appliquee");
+  assert.equal(AF.lireBulletinAF([base]).meta.dfs, undefined);
+});
