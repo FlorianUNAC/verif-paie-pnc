@@ -367,6 +367,7 @@ footer a{color:var(--framboise)}
 .note-suivi{margin:-4px 0 14px;padding:10px 14px;border-radius:12px;background:#fff;border-left:4px solid var(--rose);box-shadow:var(--ombre);font-size:13.5px;color:var(--texte)}
 .note-suivi b{color:var(--prune)}
 .note-suivi .btn{padding:4px 8px;font-size:13px}
+.bandeau-exemple{border-left-color:var(--verif);background:#fffbe6}
 .fenetre.large{width:min(940px,calc(100vw - 28px))}
 .del-import,.suivi-outils{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:4px 0 12px}
 .suivi-outils input[type=search],.suivi-outils select{border:1.5px solid var(--bord);border-radius:11px;padding:8px 11px;background:#fff}

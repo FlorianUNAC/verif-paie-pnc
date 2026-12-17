@@ -260,7 +260,11 @@
   }
 
   function calculAttendu(p) {
-    const regime = p.regime === "LC" ? "LC" : "MC";
+    // Le coefficient appliqué par Air France sur l'EP4 désigne sans ambiguïté le régime (LC 1,07 puis 1,10 ; MC 1,08 puis 1,115) :
+    // il prime sur le profil, qui a pu rester sur la valeur par défaut ou celle d'un autre adhérent
+    const regimeProfil = p.regime === "LC" ? "LC" : "MC", kE = p.ep4 ? coefEP4(p.ep4) : null;
+    const regimeEP4 = kE === null ? null : ["LC", "MC"].find(r => Math.abs(kE - coefPVHC(r, p.ymActivite)) < 0.0015 || Math.abs(kE - ancienCoef(r)) < 0.0015) || null;
+    const regime = regimeEP4 || regimeProfil, regimeCorrige = !!regimeEP4 && regimeEP4 !== regimeProfil;
     const coef = coefPVHC(regime, p.ymActivite);
     const coefAncien = ancienCoef(regime);
     const tf = n(p.tf), pvei = n(p.pvei);
@@ -321,6 +325,8 @@
     const pvMaladie = ep4 ? 0 : REGLES.pvMaladieMois * jMaladie / 30;
     const pvActivite = pvHC + pvNuit + pv10 + pvMaladie;
     const pvActiviteAncien = pvHCAncien + pvNuitAncien + pv10 + pvMaladie;
+    const regimeAutre = regime === "LC" ? "MC" : "LC", coefAutre = coefPVHC(regimeAutre, p.ymActivite);
+    const pvActiviteAutre = hcR * coefAutre + pvNuit * coefAutre / coef + pv10 + pvMaladie;
 
     const mg = regime === "MC" ? (presence + jMaladie) * REGLES.mgPV / 30 : (REGLES.mgCoefLC * presence + jMaladie) * REGLES.mgPV / 30;
     const pvDues = Math.max(pvActivite, mg), pvDuesAncien = Math.max(pvActiviteAncien, mg);
@@ -341,9 +347,9 @@
     const sgmmJour = (tf + primeFonction + n(p.moyennePV12)) / 30;
 
     return {
-      regime, coef, coefAncien, nouveauCoef: p.ymActivite >= NOUVEAU_COEF, ep4: !!ep4, coefEP4: kEP4, recalcul,
+      regime, regimeProfil, regimeCorrige, coef, coefAncien, nouveauCoef: p.ymActivite >= NOUVEAU_COEF, ep4: !!ep4, coefEP4: kEP4, recalcul,
       rotations, hcVolR, hcVolD, hcSolR, hcSolD, hcR, hcD, hNuit,
-      pvHC, pvNuit, pv10, unites10, pvMaladie, pvActivite, pvActiviteAncien,
+      pvHC, pvNuit, pv10, unites10, pvMaladie, pvActivite, pvActiviteAncien, regimeAutre, coefAutre, pvActiviteAutre,
       arrets: AR, jMaladie, jAT,
       presence, mg, pvDues, pvDuesAncien, garantieAppliquee,
       seuilBase, seuil, joursAbattement, hs, hsMontantEstime, hsTaux, jSansCertif,
@@ -414,6 +420,11 @@
         add({ id: "pv", groupe: "Primes de vol", statut: "verif", titre: "Aucune ligne de primes de vol sur le bulletin", detail: `Attendu : ${fmtPV(A.pvActivite)} PV d'activité (${fmtE(A.pvActivite * A.pvei)}).` });
       } else if (Math.abs(qte - A.pvActivite) <= 0.05) {
         add({ id: "pv", groupe: "Primes de vol", statut: "ok", titre: `Primes de vol d'activité conformes (${fmtPV(qte)} PV)`, detail, attendu: `${fmtPV(A.pvActivite)} PV`, paye: `${fmtPV(qte)} PV` });
+      } else if (Math.abs(qte - A.pvActiviteAutre) <= 0.05) {
+        // PV payées exactement au coefficient de l'autre régime : c'est le profil (MC/LC) qui est à corriger
+        add({ id: "pv", groupe: "Primes de vol", statut: "verif", impact: 0, attendu: `${fmtPV(A.pvActivite)} PV (${A.regime})`, paye: `${fmtPV(qte)} PV`,
+          titre: `PV payées au coefficient ${A.regimeAutre === "LC" ? "long" : "moyen"}-courrier (1 HC = ${fmtC(A.coefAutre)} PV) : vérifiez le régime de l'adhérent`,
+          detail: detail + ` · Le bulletin correspond exactement au coefficient ${A.regimeAutre} (${fmtC(A.coefAutre)}), alors que le profil indique ${A.regime} (${fmtC(A.coef)}). Si l'adhérent est ${A.regimeAutre === "LC" ? "long" : "moyen"}-courrier, corrigez le régime dans le profil${A.ep4 ? "" : " ; l'import de l'EP4 le détecte automatiquement"}.` });
       } else {
         const ancien = A.nouveauCoef && Math.abs(qte - A.pvActiviteAncien) <= 0.05;
         const couvert = Math.abs(ecartTotal) <= Math.max(0.5, dueE * 0.002) || ecartTotal < 0;
@@ -460,14 +471,22 @@
     }
 
     /* 4. EP4 : contrôle interne et concordance avec le bulletin */
+    if (ep4 && A.regimeCorrige) add({ id: "regime", groupe: "À savoir", statut: "info",
+      titre: `Régime retenu d'après l'EP4 : ${A.regime === "LC" ? "long" : "moyen"}-courrier`,
+      detail: `Le profil indiquait ${A.regimeProfil === "LC" ? "long" : "moyen"}-courrier, mais l'EP4 applique 1 HC = ${fmtC(arr(A.coefEP4, 3))} PV, coefficient ${A.regime} de la période. Le contrôle est fait en ${A.regime}.` });
     if (ep4) {
       const G = "Contrôle de l'EP4", C = "Concordance EP4 ↔ bulletin";
       const k = A.coefEP4;
       if (k) {
         const okK = Math.abs(k - A.coef) < 0.0015;
-        add({ id: "coef", groupe: G, statut: okK ? "ok" : "ecart", impact: 0, attendu: `1 HC = ${fmtC(A.coef)} PV`, paye: `1 HC = ${fmtC(arr(k, 3))} PV`,
-          titre: okK ? `Coefficient appliqué sur l'EP4 : 1 HC = ${fmtC(A.coef)} PV` : `L'EP4 applique 1 HC = ${fmtC(arr(k, 3))} PV au lieu de ${fmtC(A.coef)}`,
-          detail: `PV vol et sol ÷ HC rémunérées = ${fmtPV((T4.total || T4.vol).pv)} ÷ ${fmtH((T4.total || T4.vol).hcr)}.` + (okK ? "" : " Le manque à gagner est chiffré dans « Primes de vol ».") });
+        // Coefficient de l'autre régime (MC/LC) : c'est le profil qui est mal renseigné, pas la paie
+        const autreK = !okK && Math.abs(k - A.coefAutre) < 0.0015;
+        add({ id: "coef", groupe: G, statut: okK ? "ok" : autreK ? "verif" : "ecart", impact: 0, attendu: `1 HC = ${fmtC(A.coef)} PV`, paye: `1 HC = ${fmtC(arr(k, 3))} PV`,
+          titre: okK ? `Coefficient appliqué sur l'EP4 : 1 HC = ${fmtC(A.coef)} PV`
+            : autreK ? `L'EP4 applique le coefficient ${A.regimeAutre === "LC" ? "long" : "moyen"}-courrier (1 HC = ${fmtC(A.coefAutre)} PV) : vérifiez le régime dans le profil`
+            : `L'EP4 applique 1 HC = ${fmtC(arr(k, 3))} PV au lieu de ${fmtC(A.coef)}`,
+          detail: `PV vol et sol ÷ HC rémunérées = ${fmtPV((T4.total || T4.vol).pv)} ÷ ${fmtH((T4.total || T4.vol).hcr)}.` +
+            (okK ? "" : autreK ? ` C'est le coefficient ${A.regimeAutre} de la période, alors que le profil indique ${A.regime} : corrigez le régime de l'adhérent dans le profil.` : " Le manque à gagner est chiffré dans « Primes de vol ».") });
       }
       const R = A.recalcul;
       if (R && R.lignes.length) {

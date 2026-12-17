@@ -57,6 +57,7 @@
   const ymPaie = () => `${etat.profil.anneePaie}-${etat.profil.moisPaie}`;
   const ymActivite = () => VP.ymAjoute(ymPaie(), -1);
   const nomMois = ym => { const [y, m] = ym.split("-"); return `${MOIS[Number(m) - 1]} ${y}`; };
+  const deMois = m => (/^[aeiouyàâéèêîôûh]/i.test(String(m)) ? "d'" : "de ") + m;
 
   function entrees() {
     const pr = etat.profil, ac = etat.activite;
@@ -240,7 +241,7 @@
     const A = VP.calculAttendu(entrees());
     const pv = A.pvei > 0;
     $("#recap").innerHTML = `
-      <h3>Ce qui est dû</h3><div class="sous">Activité de ${nomMois(ymActivite())} · ${A.regime}</div>
+      <h3>Ce qui est dû</h3><div class="sous">Activité ${deMois(nomMois(ymActivite()))} · ${A.regime}</div>
       <dl>
         <dt>HC rémunérées</dt><dd>${VP.fmtH(A.hcR)}</dd>
         <dt>× coefficient</dt><dd>${VP.fmtC(A.coef)}</dd>
@@ -361,6 +362,7 @@
   }
 
   async function lireFichiers(fichiers, zoneMsg) {
+    quitterExemple();
     const msg = $(zoneMsg), bilan = [], lus = [];
     msg.innerHTML = "Lecture des documents…";
     for (const f of fichiers) {
@@ -462,6 +464,7 @@
   /* ---------- Résultats ---------- */
   function majResultats() {
     const v = VP.verifier(entrees(), etat.bulletin.lignes, etat.bulletin.totaux, { infos: etat.bulletin.infos, observations: etat.bulletin.observations });
+    if (v.attendu.regimeCorrige && etat.profil.regime !== v.attendu.regime) { etat.profil.regime = v.attendu.regime; majProfilUI(); sauver(); }   // régime lu sur l'EP4
     const s = v.synthese, A = v.attendu;
     const manque = s.enDefaveur > 0;
     $("#synthese").innerHTML = `
@@ -483,7 +486,7 @@
       : `<div class="carte vide">Renseignez le profil, l'activité et le bulletin de l'adhérent pour lancer le contrôle.</div>`;
 
     $("#reclam").value = messageReclamation(v);
-    $("#imp-sous").textContent = `Bulletin de ${nomMois(ymPaie())} · activité de ${nomMois(ymActivite())} · ${A.regime} · ${etat.profil.fonction === "HST" ? "HST/STW" : etat.profil.fonction} · contrôle du ${new Date().toLocaleDateString("fr-FR")}`;
+    $("#imp-sous").textContent = `Bulletin ${deMois(nomMois(ymPaie()))} · activité ${deMois(nomMois(ymActivite()))} · ${A.regime} · ${etat.profil.fonction === "HST" ? "HST/STW" : etat.profil.fonction} · contrôle du ${new Date().toLocaleDateString("fr-FR")}`;
     derniere = v;
     const nbE = v.resultats.filter(r => r.statut === "ecart").length, nbV = v.resultats.filter(r => r.statut === "verif").length;
     const genre = nbE ? "regul" : (nbV ? "precisions" : "conforme");
@@ -517,11 +520,11 @@
         ? `${ec.length} écart${ec.length > 1 ? "s" : ""} pour un total de ${VP.fmtE(s.enDefaveur)} en sa défaveur${ve.length ? `, et ${ve.length} point${ve.length > 1 ? "s" : ""} à confirmer` : ""}`
         : `${ve.length} point${ve.length > 1 ? "s" : ""} pour lesquels je vous demande confirmation`;
       const mandat = (del.mandat || "Délégué UNAC").replace(/^./, x => x.toLowerCase());
-      return `Objet : ${objet} · bulletin de paie de ${nomMois(ymPaie())} de ${nom || "l'adhérent"}${id.matricule ? ` (matricule ${id.matricule})` : ""}
+      return `Objet : ${objet} · bulletin de paie ${deMois(nomMois(ymPaie()))} de ${nom || "l'adhérent"}${id.matricule ? ` (matricule ${id.matricule})` : ""}
 
 Bonjour,
 
-En ma qualité de ${mandat}, j'accompagne ${nom || "l'adhérent"}${id.matricule ? ` (matricule ${id.matricule})` : ""} dans la vérification de son bulletin de paie de ${nomMois(ymPaie())}. Après rapprochement${ep4 ? ` avec son EP4 de ${nomMois(ymActivite())}` : ""} et recalcul selon l'accord collectif PNC 2023-2028, je relève ${resume} :
+En ma qualité de ${mandat}, j'accompagne ${nom || "l'adhérent"}${id.matricule ? ` (matricule ${id.matricule})` : ""} dans la vérification de son bulletin de paie ${deMois(nomMois(ymPaie()))}. Après rapprochement${ep4 ? ` avec son EP4 ${deMois(nomMois(ymActivite()))}` : ""} et recalcul selon l'accord collectif PNC 2023-2028, je relève ${resume} :
 ${liste}
 
 Le détail des écarts, les références de l'accord et le détail des vérifications figurent dans le courrier joint, avec son bulletin${ep4 ? " et son EP4" : ""}. Je vous remercie de bien vouloir ${ec.length ? "procéder à la régularisation sur sa prochaine paie" : "me confirmer ces points"}.
@@ -534,11 +537,11 @@ ${[del.mandat || "Délégué UNAC", del.tel].filter(Boolean).join(" · ")}
     const resume = ec.length
       ? `${ec.length} écart${ec.length > 1 ? "s" : ""} pour un total de ${VP.fmtE(s.enDefaveur)} en ma défaveur${ve.length ? `, et ${ve.length} point${ve.length > 1 ? "s" : ""} à confirmer` : ""}`
       : `${ve.length} point${ve.length > 1 ? "s" : ""} pour lesquels je vous demande confirmation`;
-    return `Objet : ${objet} · bulletin de paie de ${nomMois(ymPaie())}
+    return `Objet : ${objet} · bulletin de paie ${deMois(nomMois(ymPaie()))}
 
 Bonjour,
 
-Après vérification de mon bulletin de paie de ${nomMois(ymPaie())}${ep4 ? ` au regard de mon EP4 de ${nomMois(ymActivite())}` : ""}, je relève ${resume} :
+Après vérification de mon bulletin de paie ${deMois(nomMois(ymPaie()))}${ep4 ? ` au regard de mon EP4 ${deMois(nomMois(ymActivite()))}` : ""}, je relève ${resume} :
 ${liste}
 
 Le détail des écarts, les références de l'accord collectif PNC 2023-2028 et le détail des vérifications figurent dans le courrier joint, avec mon bulletin${ep4 ? " et mon EP4" : ""}. Je vous remercie de bien vouloir ${ec.length ? "procéder à la régularisation sur ma prochaine paie" : "me confirmer ces points"}.
@@ -551,7 +554,8 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
   /* ---------- Exemple ---------- */
   function exemple() {
     if ((etat.bulletin.lignes.length || etat.profil.tf) && !confirm("Remplacer la saisie en cours par un exemple fictif ?")) return;
-    Object.assign(etat.profil, { moisPaie: "11", anneePaie: "2026", regime: "MC", fonction: "HST", classe: "C2", tempsAlterne: "", tf: "2 150,00", pvei: "18,42", primeFonction: "", moyennePV12: "1 650,00", primeManuelle: false });
+    Object.assign(etat.profil, { moisPaie: "11", anneePaie: "2026", regime: "MC", fonction: "HST", classe: "C2", tempsAlterne: "", tf: "2 150,00", pvei: "18,42", primeFonction: "", moyennePV12: "1 650,00", primeManuelle: false,
+      exemple: true, identite: { prenom: "Camille", nom: "MARTIN", matricule: "00000000", base: "CDG" } });
     etat.activite = { mode: "rapide", ep4: null, hcVolR: "68,40", hcVolD: "69,90", nuit: "6h30", vols10: "", joursSol: "1", demiJoursSol: "", reserves: "1", elearning: "", conges: "2", maladie: "", maladieLongue: false, at: "", inaptitude: "", sansSolde: "", joursNonPayesFixe: "", hcvCC: "", rotations: [] };
     etat.bulletin = { lignes: [
       { libelle: "TRAITEMENT FIXE", type: "fixe", nombre: "", taux: "", montant: "2 150,00" },
@@ -563,6 +567,18 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
     ], totaux: {}, infos: {}, observations: [], meta: {} };
     initialiserValeurs(); aller(4);
     $("#msg-auto").innerHTML = $("#msg-import").innerHTML = `<span style="color:var(--framboise)">Exemple fictif chargé : bulletin de novembre 2026 où les PV d'octobre ont été calculées avec l'ancien coefficient.</span>`;
+    majExemple();
+  }
+  // Bandeau « exemple fictif » ; toute importation réelle quitte l'exemple
+  function majExemple() {
+    const b = $("#bandeau-exemple"); if (b) b.hidden = !etat.profil.exemple;
+  }
+  function quitterExemple() {
+    if (!etat.profil.exemple) return;
+    etat.profil.exemple = false;
+    const id = etat.profil.identite || {};
+    if (String(id.matricule) === "00000000") etat.profil.identite = {};
+    majExemple();
   }
 
 
@@ -932,6 +948,7 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
     return refsEnAttente[k] || (refsEnAttente[k] = nouvelleRef(periode.slice(-7)));
   }
   function noterDossier({ ref, periode, resultat, ecarts, verif, montant, doc }) {
+    if (etat.profil.exemple) return "exemple";
     if (!suiviPossible()) return null;
     const a = etat.profil.identite || {}, del = delegueCourant(), par = nomDe(del), maintenant = new Date().toISOString();
     let d = dossierPour(periode, a);
@@ -944,6 +961,7 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
     return d;
   }
   function avertissementSuivi(d) {
+    if (d === "exemple") return ` <span style="color:var(--framboise)">Exemple fictif : document marqué comme tel et non inscrit au suivi.</span>`;
     const sansDel = !delegueCourant();
     if (!d) return ` <span style="color:var(--verif)">Non inscrit au suivi : renseignez le nom ou le matricule de l'adhérent.</span>`;
     return ` <span style="color:var(--muet)">Dossier ${esc(d.ref)} mis à jour dans le suivi.</span>${sansDel ? ` <span style="color:var(--verif)">Aucun délégué choisi : le document est signé « Vos délégués UNAC ».</span>` : ""}`;
@@ -1089,7 +1107,7 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
     ["brut", "cotisations", "netAvantImpot", "netPaye"].forEach(k => $("#t-" + k).value = fr(etat.bulletin.totaux[k]));
     ["prenom", "nom", "matricule", "base"].forEach(k => $("#id-" + k).value = (etat.profil.identite || {})[k] || "");
     $("#brut3").value = etat.arrets.brut3 || "";
-    majProfilUI(); rendreRotations(); rendreEP4(); rendreLignes(); rendreArrets(); majRecap(); sauver(); majDejaSuivi();
+    majProfilUI(); rendreRotations(); rendreEP4(); rendreLignes(); rendreArrets(); majRecap(); sauver(); majDejaSuivi(); majExemple();
   }
 
   let derniere = null;
@@ -1108,7 +1126,7 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
       const r = await window.RapportPDF.generer({ type, verification: v, ymPaie: ymPaie(), ymActivite: ymActivite(), identite: etat.profil.identite || {},
         emploi: m.emploi || (etat.profil.fonction === "HST" ? "Hôtesse / steward" : etat.profil.fonction), echelon: m.echelon, payeLe: m.payeLe, avecEP4, ep4: etat.activite.ep4,
         avecIJ: etat.arrets.ij.length > 0 && v.resultats.some(x => x.groupe === "Arrêt maladie"), nbLignes: etat.bulletin.lignes.length,
-        delegue: delegueCourant(), signataire, ref: suiviPossible() ? ref : "" });
+        delegue: delegueCourant(), signataire, ref: suiviPossible() && !etat.profil.exemple ? ref : "", exemple: !!etat.profil.exemple });
       const ins = noterDossier({ ref, periode: ymPaie(), resultat: nE ? "regul" : nV ? "precisions" : "conforme", ecarts: nE, verif: nV, montant: S.enDefaveur || 0, doc: r.type === "courrier" ? "courrier" : "analyse" });
       msg.innerHTML = `<span style="color:var(--ok)">${esc(r.nom)} téléchargé.</span>${avertissementSuivi(ins)}`;
     } catch (e) { msg.innerHTML = `<span style="color:var(--ecart)">Création du PDF impossible (${esc(e.message || e)}).</span>`; }
@@ -1124,6 +1142,10 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
   });
   $("#nouvel-adherent").addEventListener("click", () => {
     if (!confirm("Commencer le dossier d'un autre adhérent ? La saisie en cours (identité, profil, activité, bulletin, arrêts) est effacée. La liste des délégués et le suivi des dossiers sont conservés.")) return;
+    reinitialiser();
+  });
+  $("#quitter-exemple").addEventListener("click", reinitialiser);
+  function reinitialiser() {
     const garde = { moisPaie: etat.profil.moisPaie, anneePaie: etat.profil.anneePaie };
     etat.profil = Object.assign({ regime: "MC", fonction: "HST", classe: "C2", tempsAlterne: "", tf: "", pvei: "", primeFonction: "", moyennePV12: "", primeManuelle: false, identite: {} }, garde);
     etat.activite = { mode: "rapide", maladieLongue: false, rotations: [], ep4: null };
@@ -1131,8 +1153,8 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
     etat.arrets = { liste: [], ij: [], brut3: "" };
     lot = null; derniere = null; rendreLot();
     ["#msg-import", "#msg-auto", "#msg-pdf", "#msg-lot"].forEach(k => { const el = $(k); if (el) el.innerHTML = ""; });
-    initialiserValeurs(); majDocs(); aller(1);
-  });
+    initialiserValeurs(); majDocs(); majExemple(); aller(1);
+  }
   $("#nouveau").addEventListener("click", () => {
     if (!confirm("Effacer l'activité et le bulletin saisis pour contrôler un autre mois ? Le profil est conservé.")) return;
     etat.activite = { mode: etat.activite.mode, maladieLongue: false, rotations: [], ep4: null };

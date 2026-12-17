@@ -73,3 +73,40 @@ test("outils de format", () => {
   assert.equal(VP.ymLong("2026-11"), "novembre 2026");
   assert.equal(VP.fmtD("2026-11-30"), "30/11/2026");
 });
+
+// Profil saisi à la main (sans EP4), sur le modèle de l'exemple fictif de l'outil
+function profilSansEP4(regime, hc) {
+  return { regime, fonction: "HST", classe: "C2", tempsAlterne: "", ymPaie: "2026-11", ymActivite: "2026-10", tf: 2150, pvei: 18.42, primeFonction: "", moyennePV12: 1650,
+    mode: "rapide", hcVolR: hc, hcVolD: hc, nuit: "", vols10: [], joursSol: "", demiJoursSol: "", reserves: "", elearning: "",
+    absences: { conges: "", maladie: "", maladieLongue: false, at: "", inaptitude: "", sansSolde: "" }, joursNonPayesFixe: "", hcvCC: 0, rotations: [], ep4: null, observations: [], arrets: [], ij: [], brut3: "" };
+}
+const lignePV = pv => [{ libelle: "TRAITEMENT FIXE", type: "fixe", nombre: "", taux: "", montant: "2 150,00" },
+  { libelle: "PRIMES DE VOL", type: "pv", nombre: pv.toFixed(2).replace(".", ","), taux: "18,42", montant: (pv * 18.42).toFixed(2).replace(".", ",") }];
+
+test("PV payées au coefficient de l'autre régime : point à vérifier, pas d'écart chiffré", () => {
+  // Adhérent long-courrier saisi par erreur en moyen-courrier : 80 HC × 1,10 = 88 PV payées
+  const v = VP.verifier(profilSansEP4("MC", "80,00"), lignePV(88), {}, {});
+  const r = v.resultats.find(x => x.id === "pv");
+  assert.equal(r.statut, "verif");
+  assert.equal(r.impact, 0);
+  assert.match(r.titre, /long-courrier.*vérifiez le régime/);
+});
+
+test("PV payées à l'ancien coefficient du même régime : écart chiffré", () => {
+  // Moyen-courrier : 80 HC × 1,08 = 86,40 PV payées au lieu de 89,20
+  const v = VP.verifier(profilSansEP4("MC", "80,00"), lignePV(86.4), {}, {});
+  const r = v.resultats.find(x => x.id === "pv");
+  assert.equal(r.statut, "ecart");
+  assert.match(r.titre, /Ancien coefficient appliqué : 1,08 au lieu de 1,115/);
+});
+
+test("régime lu sur le coefficient de l'EP4 quand le profil est resté sur l'autre régime", () => {
+  const ep4 = (hcr, pv) => ({ entete: { ym: "2026-09" }, vols: [], decompte: [], sol: [], frais: {}, totaux: { vol: { hcr, pv }, total: { hcr, pv }, totalPV: pv, calculHS: hcr, seuilHS: 65, nb30: 26 } });
+  const base = { fonction: "HST", classe: "C2", ymPaie: "2026-10", ymActivite: "2026-09", tf: 2150, pvei: 17.89, moyennePV12: 1500, mode: "ep4", absences: {}, rotations: [], observations: [], arrets: [], ij: [] };
+  const lc = VP.calculAttendu(Object.assign({}, base, { regime: "MC", ep4: ep4(58, 62.06) }));       // 58 HC × 1,07 (LC)
+  assert.equal(lc.regime, "LC"); assert.equal(lc.regimeCorrige, true); proche(lc.coef, 1.07);
+  const mc = VP.calculAttendu(Object.assign({}, base, { regime: "LC", ep4: ep4(50, 54) }));          // 50 HC × 1,08 (MC)
+  assert.equal(mc.regime, "MC"); proche(mc.coef, 1.08);
+  const ok = VP.calculAttendu(Object.assign({}, base, { regime: "LC", ep4: ep4(58, 62.06) }));
+  assert.equal(ok.regimeCorrige, false);
+});

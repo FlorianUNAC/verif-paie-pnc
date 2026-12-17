@@ -16,6 +16,8 @@
   const courrier = t => String(t || "").replace(/\s*Demandez[^.]*\./g, "").trim();
   const nomComplet = p => [p && p.prenom, p && p.nom].filter(Boolean).join(" ");
   const pluriel = (n, s, p) => `${n} ${n > 1 ? (p || s + "s") : s}`;
+  // « de » ou « d' » devant un mois (d'avril, d'août, d'octobre)
+  const de = m => (/^[aeiouyàâéèêîôûh]/i.test(String(m)) ? "d'" : "de ") + m;
 
   /* ---------- Chargements ---------- */
   let charge = null, polices = null;
@@ -287,7 +289,7 @@
     const R = A.recalcul;
     if (!(o.avecEP4 && R && R.lignes.length)) return;
     c.bandeau("recalcul", numeroter ? "Annexe 2" : "", 50);
-    c.paragraphe(`Chaque vol de l'EP4 de ${mAct} a été recalculé selon l'accord (temps de vol de référence + forfait d'étape, TSV, temps d'absence, nuit à 50 %, vols de plus de 10 h) et comparé aux valeurs de l'EP4.`, 8.5, false, GRIS);
+    c.paragraphe(`Chaque vol de l'EP4 ${de(mAct)} a été recalculé selon l'accord (temps de vol de référence + forfait d'étape, TSV, temps d'absence, nuit à 50 %, vols de plus de 10 h) et comparé aux valeurs de l'EP4.`, 8.5, false, GRIS);
     c.y += 1;
     const H2 = x => x === null || x === undefined ? "" : VP.fmtH(x);
     const corps = [];
@@ -342,21 +344,22 @@
     const logo = await image("img/logo-unac-blanc.png").catch(() => null);
     const doc = new jsPDF({ unit: "mm", format: "a4" });
     await policesCharte(doc);
-    doc.setProperties({ title: `${nomDoc} - ${nomComplet(id) || "adhérent"} - ${mPaie}`, subject: `Bulletin de paie de ${mPaie}`, author: d ? `${nomComplet(d)}, ${d.mandat || "Délégué UNAC"}` : "UNAC Section Air France", creator: "UNAC Section Air France" });
-    const ref = o.ref ? `Dossier n° ${o.ref}` : "";
+    doc.setProperties({ title: `${nomDoc} - ${nomComplet(id) || "adhérent"} - ${mPaie}`, subject: `Bulletin de paie ${de(mPaie)}`, author: d ? `${nomComplet(d)}, ${d.mandat || "Délégué UNAC"}` : "UNAC Section Air France", creator: "UNAC Section Air France" });
+    const ref = o.exemple ? "Exemple fictif, données inventées" : (o.ref ? `Dossier n° ${o.ref}` : "");
     const pied = [ref, d ? `suivi par ${nomComplet(d)}, ${(d.mandat || "Délégué UNAC").replace(/^./, x => x.toLowerCase())}` : "UNAC Section Air France"].filter(Boolean).join(" · ");
+    const exPrefixe = o.exemple ? "Exemple fictif · " : "";
     const c = outils(doc, `${nomDoc} · ${mPaie}`, pied), P = c.P;
     const T = travail(v, o), nPts = T.points;
     const bilanTxt = `${pluriel(nPts, "point vérifié", "points vérifiés")} : ${pluriel(s.ok, "conforme")}, ${pluriel(s.ecarts, "écart")}, ${s.verif} à faire confirmer.`;
     const lignePoste = `${o.emploi || "PNC"}${o.echelon ? ` · échelon ${o.echelon}` : ""} · ${A.regime === "LC" ? "long-courrier" : "moyen-courrier"}`;
 
     if (type === "analyse") {
-      c.couverture("analyse", "de-bulletin", `Bulletin de ${mPaie} · activité de ${mAct}${o.ref ? ` · dossier n° ${o.ref}` : ""}`, logo);
+      c.couverture("analyse", "de-bulletin", `${exPrefixe}Bulletin ${de(mPaie)} · activité ${de(mAct)}${o.ref ? ` · dossier n° ${o.ref}` : ""}`, logo);
       c.cartouches(c.blocAdherent(id, lignePoste), c.blocDelegue(d, `Analyse du ${auj}`));
       c.paragraphe(id.prenom ? `Bonjour ${id.prenom},` : "Bonjour,");
       c.paragraphe(o.avecEP4
-        ? `À votre demande, j'ai examiné votre bulletin de paie de ${mPaie}. Je l'ai rapproché, vol par vol, de votre EP4 de ${mAct}, j'ai recalculé vos heures créditées, vos primes de vol et vos heures supplémentaires selon l'accord collectif PNC 2023-2028, puis j'ai vérifié une à une les lignes de votre bulletin. Voici mes conclusions.`
-        : `À votre demande, j'ai examiné votre bulletin de paie de ${mPaie} (activité de ${mAct}). J'ai recalculé vos éléments de rémunération selon l'accord collectif PNC 2023-2028, puis j'ai vérifié une à une les lignes de votre bulletin. Voici mes conclusions.`);
+        ? `À votre demande, j'ai examiné votre bulletin de paie ${de(mPaie)}. Je l'ai rapproché, vol par vol, de votre EP4 ${de(mAct)}, j'ai recalculé vos heures créditées, vos primes de vol et vos heures supplémentaires selon l'accord collectif PNC 2023-2028, puis j'ai vérifié une à une les lignes de votre bulletin. Voici mes conclusions.`
+        : `À votre demande, j'ai examiné votre bulletin de paie ${de(mPaie)} (activité ${de(mAct)}). J'ai recalculé vos éléments de rémunération selon l'accord collectif PNC 2023-2028, puis j'ai vérifié une à une les lignes de votre bulletin. Voici mes conclusions.`);
       c.y += 2;
       if (genre === "regul") c.message(`J'ai relevé ${pluriel(ecarts.length, "écart")} : ${s.enDefaveur ? `${VP.fmtE(s.enDefaveur)} en votre défaveur` : `${VP.fmtE(s.enFaveur)} en votre faveur`}${s.enDefaveur && s.enFaveur ? ` (et ${VP.fmtE(s.enFaveur)} en votre faveur)` : ""}`, bilanTxt, true, FR);
       else if (genre === "precisions") c.message(`${pluriel(verifs.length, "point mérite", "points méritent")} une confirmation de la gestion PNC`, `Aucune erreur chiffrée. ${bilanTxt}`, true);
@@ -377,7 +380,7 @@
       // Suite à donner
       c.bandeau("suite", "", 44);
       const demande = genre === "regul" ? "demande de régularisation" : "demande de précisions";
-      const pieces = `votre bulletin de ${mPaie}${o.avecEP4 ? ` et votre EP4 de ${mAct}` : ""}`;
+      const pieces = `votre bulletin ${de(mPaie)}${o.avecEP4 ? ` et votre EP4 ${de(mAct)}` : ""}`;
       if (genre === "conforme") c.paragraphe(`Votre bulletin ne nécessite aucune démarche. Je vous conseille de conserver cette analyse avec ${pieces} : un élément de salaire peut être réclamé pendant trois ans (article L3245-1 du Code du travail).`);
       else if (parDelegue) {
         c.paragraphe(`Je transmets moi-même la ${demande} à la gestion PNC, avec ${pieces}. Je vous tiendrai informé(e) de sa réponse et je relancerai si nécessaire.`);
@@ -398,16 +401,16 @@
     } else {
       // Courrier à la gestion PNC, signé par l'adhérent (préparé par le délégué) ou par le délégué lui-même
       const qui = parDelegue ? "sa" : "ma";
-      c.couverture("demande", genre === "regul" ? "de-regularisation" : "de-precisions", `Bulletin de ${mPaie} · activité de ${mAct} · ${auj}`, logo);
+      c.couverture("demande", genre === "regul" ? "de-regularisation" : "de-precisions", `${exPrefixe}Bulletin ${de(mPaie)} · activité ${de(mAct)} · ${auj}`, logo);
       c.cartouches(["salarie", (x, y) => {
         c.nom(x, y + 14, id, 11);
         c.police(8.5); c.coul(GRIS);
         c.T(`Matricule ${id.matricule || "à compléter"} · base ${id.base || "-"}`, x, y + 20);
         c.T(lignePoste, x, y + 25);
       }], ["periode-et", (x, y) => {
-        c.police(11, true); c.coul(ENCRE); c.T(`Bulletin de ${mPaie}`, x, y + 14);
+        c.police(11, true); c.coul(ENCRE); c.T(`Bulletin ${de(mPaie)}`, x, y + 14);
         c.police(8.5); c.coul(GRIS);
-        c.T(`${o.payeLe ? `Payé le ${o.payeLe} · ` : ""}activité de ${mAct}${o.avecEP4 ? " (EP4)" : ""}`, x, y + 20);
+        c.T(`${o.payeLe ? `Payé le ${o.payeLe} · ` : ""}activité ${de(mAct)}${o.avecEP4 ? " (EP4)" : ""}`, x, y + 20);
         if (A.pvei) c.T(`Valeur de la prime de vol : ${VP.fmtE(A.pvei)}`, x, y + 25);
       }]);
       if (genre === "regul") c.message(`${pluriel(ecarts.length, "écart")} · ${s.enDefaveur ? `${VP.fmtE(s.enDefaveur)} en ${qui} défaveur` : `${VP.fmtE(s.enFaveur)} en ${qui} faveur`}${s.enDefaveur && s.enFaveur ? ` (${VP.fmtE(s.enFaveur)} en ${qui} faveur)` : ""}`, bilanTxt, true, FR);
@@ -417,9 +420,9 @@
       c.paragraphe("Madame, Monsieur,");
       if (parDelegue) {
         const mandat = (d.mandat || "Délégué UNAC").replace(/^./, x => x.toLowerCase());
-        c.paragraphe(`En ma qualité de ${mandat}, j'accompagne ${nomComplet(id) || "l'adhérent"}${id.matricule ? ` (matricule ${id.matricule})` : ""} dans la vérification de son bulletin de paie de ${mPaie}. Après rapprochement de ce bulletin${o.avecEP4 ? ` avec son EP4 de ${mAct}` : ""} et recalcul selon les règles de l'accord collectif PNC 2023-2028, ${genre === "regul" ? "je constate les écarts suivants." : "je vous remercie de me confirmer les points suivants."}`);
+        c.paragraphe(`En ma qualité de ${mandat}, j'accompagne ${nomComplet(id) || "l'adhérent"}${id.matricule ? ` (matricule ${id.matricule})` : ""} dans la vérification de son bulletin de paie ${de(mPaie)}. Après rapprochement de ce bulletin${o.avecEP4 ? ` avec son EP4 ${de(mAct)}` : ""} et recalcul selon les règles de l'accord collectif PNC 2023-2028, ${genre === "regul" ? "je constate les écarts suivants." : "je vous remercie de me confirmer les points suivants."}`);
       } else {
-        c.paragraphe(`Après vérification de mon bulletin de paie de ${mPaie}${o.avecEP4 ? ` au regard de mon EP4 de ${mAct}` : ` (activité de ${mAct})`} et des règles de rémunération de l'accord collectif PNC 2023-2028, ${genre === "regul" ? "je constate les écarts suivants." : "je vous remercie de me confirmer les points suivants."}`);
+        c.paragraphe(`Après vérification de mon bulletin de paie ${de(mPaie)}${o.avecEP4 ? ` au regard de mon EP4 ${de(mAct)}` : ` (activité ${de(mAct)})`} et des règles de rémunération de l'accord collectif PNC 2023-2028, ${genre === "regul" ? "je constate les écarts suivants." : "je vous remercie de me confirmer les points suivants."}`);
       }
       c.y += 3;
       if (ecarts.length) { c.bandeau("ecarts", "", Math.min(120, 40 + ecarts.length * 17)); c.tableauEcarts(ecarts, s, VP, qui); }
@@ -432,7 +435,7 @@
       c.place(24);
       c.paragraphe(`Je vous remercie de bien vouloir ${ecarts.length ? `procéder à la régularisation de ces éléments sur ${parDelegue ? "sa" : "ma"} prochaine paie ou, à défaut, ` : ""}m'indiquer le détail de votre calcul. Pour mémoire, l'action en paiement du salaire se prescrit par trois ans (article L3245-1 du Code du travail).`);
       const poss = parDelegue ? "son" : "mon";
-      c.paragraphe(`Pièces jointes : bulletin de paie de ${mPaie}${o.avecEP4 ? ` ; EP4 de ${mAct}` : ""}${o.avecIJ ? " ; relevé(s) d'indemnités journalières de l'Assurance Maladie" : ""} ; détail des vérifications en annexe.`.replace("bulletin de paie", `${poss} bulletin de paie`).replace("; EP4", `; ${poss} EP4`), 9.5, false, GRIS);
+      c.paragraphe(`Pièces jointes : bulletin de paie ${de(mPaie)}${o.avecEP4 ? ` ; EP4 ${de(mAct)}` : ""}${o.avecIJ ? " ; relevé(s) d'indemnités journalières de l'Assurance Maladie" : ""} ; détail des vérifications en annexe.`.replace("bulletin de paie", `${poss} bulletin de paie`).replace("; EP4", `; ${poss} EP4`), 9.5, false, GRIS);
       if (!parDelegue && d) c.paragraphe(`Dossier suivi par ${nomComplet(d)}, ${(d.mandat || "Délégué UNAC").replace(/^./, x => x.toLowerCase())}${d.tel ? ` (${d.tel})` : ""}.`, 9.5, false, GRIS);
       if (c.y + (parDelegue ? 32.5 : 28) > H - 13) c.page();   // formule de politesse, date, nom et signature restent ensemble
       c.paragraphe("Je vous prie d'agréer, Madame, Monsieur, l'expression de mes salutations distinguées.");
@@ -466,7 +469,7 @@
     const logo = await image("img/logo-unac-blanc.png").catch(() => null);
     const doc = new jsPDF({ unit: "mm", format: "a4" });
     await policesCharte(doc);
-    doc.setProperties({ title: `Bilan des bulletins de paie - ${nomComplet(id) || "adhérent"} - ${periode}`, subject: `Bulletins de paie de ${periode}`, author: d ? `${nomComplet(d)}, ${d.mandat || "Délégué UNAC"}` : "UNAC Section Air France", creator: "UNAC Section Air France" });
+    doc.setProperties({ title: `Bilan des bulletins de paie - ${nomComplet(id) || "adhérent"} - ${periode}`, subject: `Bulletins de paie ${de(periode)}`, author: d ? `${nomComplet(d)}, ${d.mandat || "Délégué UNAC"}` : "UNAC Section Air France", creator: "UNAC Section Air France" });
     const pied = [o.ref ? `Dossier n° ${o.ref}` : "", d ? `suivi par ${nomComplet(d)}, ${(d.mandat || "Délégué UNAC").replace(/^./, x => x.toLowerCase())}` : "UNAC Section Air France"].filter(Boolean).join(" · ");
     const c = outils(doc, `Bilan de la période · ${periode}`, pied), P = c.P;
 
@@ -474,12 +477,12 @@
     const W = { vols: 0, points: 0 };
     o.lignes.forEach(l => { if (l.v) { const t = travail(l.v, { avecEP4: !!l.ep4 }); W.vols += t.vols; W.points += t.points; } });
 
-    c.couverture("bilan", "periode", `Bulletins de ${periode}${o.ref ? ` · dossier n° ${o.ref}` : ""}`, logo, 66);
+    c.couverture("bilan", "periode", `Bulletins ${de(periode)}${o.ref ? ` · dossier n° ${o.ref}` : ""}`, logo, 66);
     c.cartouches(c.blocAdherent(id, `${pluriel(R.mois, "bulletin vérifié", "bulletins vérifiés")}`), c.blocDelegue(d, `Bilan du ${auj}`));
     c.paragraphe(id.prenom ? `Bonjour ${id.prenom},` : "Bonjour,");
     c.paragraphe(R.mois > 1
-      ? `À votre demande, j'ai examiné vos ${R.mois} bulletins de paie de ${periode}. J'ai rapproché chacun d'eux, vol par vol, de l'EP4 du mois précédent, puis recalculé ses lignes selon l'accord collectif PNC 2023-2028. Voici le bilan de la période.`
-      : `À votre demande, j'ai examiné votre bulletin de paie de ${periode}. Je l'ai rapproché, vol par vol, de l'EP4 du mois précédent, puis recalculé ses lignes selon l'accord collectif PNC 2023-2028.`);
+      ? `À votre demande, j'ai examiné vos ${R.mois} bulletins de paie ${de(periode)}. J'ai rapproché chacun d'eux, vol par vol, de l'EP4 du mois précédent, puis recalculé ses lignes selon l'accord collectif PNC 2023-2028. Voici le bilan de la période.`
+      : `À votre demande, j'ai examiné votre bulletin de paie ${de(periode)}. Je l'ai rapproché, vol par vol, de l'EP4 du mois précédent, puis recalculé ses lignes selon l'accord collectif PNC 2023-2028.`);
     c.y += 2;
 
     c.chiffres([[String(R.mois), "mois vérifiés"], [String(W.vols || "-"), "vols rapprochés"], [String(W.points), "points contrôlés"],
@@ -493,7 +496,7 @@
     c.bandeau("synthese", "", Math.min(200, 44 + o.lignes.length * 8.4));
     const resultat = l => {
       if (!l.bulletins.length) return ["", "Bulletin manquant", ""];
-      if (!l.v) return ["", `EP4 de ${nm(l.ymA)} manquante`, ""];
+      if (!l.v) return ["", `EP4 ${de(nm(l.ymA))} manquante`, ""];
       const nE = l.v.resultats.filter(r => r.statut === "ecart").length, nV = l.v.resultats.filter(r => r.statut === "verif").length;
       return nE ? ["ecart", `${nE} écart${nE > 1 ? "s" : ""}`, nV ? `+ ${nV} à vérifier` : ""] : nV ? ["verif", `${nV} à vérifier`, ""] : ["ok", "Conforme", ""];
     };
@@ -528,9 +531,9 @@
         c.place(Math.min(70, 22 + n * 17));
         doc.setFillColor(...FR); doc.circle(M + 5, c.y - 1.4, 5, "F");
         c.police(8.5, true); c.coul(BLANC); doc.text(l.ymP.slice(5), M + 5, c.y + 0.3, { align: "center" });
-        c.police(12, true); c.coul(FR); c.T(`Bulletin de ${nm(l.ymP)}`, M + 13, c.y);
-        const wT = doc.getTextWidth(P(`Bulletin de ${nm(l.ymP)}`));
-        c.police(9.5); c.coul(GRIS); c.T(`· activité de ${nm(l.ymA)}`, M + 13 + wT + 2, c.y);
+        c.police(12, true); c.coul(FR); c.T(`Bulletin ${de(nm(l.ymP))}`, M + 13, c.y);
+        const wT = doc.getTextWidth(P(`Bulletin ${de(nm(l.ymP))}`));
+        c.police(9.5); c.coul(GRIS); c.T(`· activité ${de(nm(l.ymA))}`, M + 13 + wT + 2, c.y);
         c.y += 7;
         for (const r of l.v.resultats.filter(x => x.statut === "ecart" || x.statut === "verif"))
           c.point(r, [r.attendu ? `Attendu : ${r.attendu}` : "", r.paye ? `Payé : ${r.paye}` : "", r.statut === "ecart" && r.impact ? `Écart : ${VP.fmtE(Math.abs(r.impact))}${r.estime ? " (estimation)" : ""}` : ""].filter(Boolean).join("   ·   "));
@@ -546,7 +549,7 @@
       c.paragraphe(o.signataire === "delegue" && d
         ? `Pour chaque mois concerné, je transmets moi-même ${quoi} détaillée à la gestion PNC. Je vous tiendrai informé(e) des réponses et je relancerai si nécessaire.`
         : `Pour chaque mois concerné, je vous ai préparé ${quoi} détaillée, adressée à la gestion PNC. Il vous suffit de la signer et de la transmettre depuis EasyRH (Je contacte mon service gestion), avec le bulletin et l'EP4 du mois. Tenez-moi informé(e) des réponses.`);
-      if (limite) c.paragraphe(`Un élément de salaire se réclame pendant trois ans (article L3245-1 du Code du travail) : les éléments du bulletin de ${nm(premier.ymP)} restent réclamables jusqu'à fin ${limite} environ.`, 9.5, false, GRIS);
+      if (limite) c.paragraphe(`Un élément de salaire se réclame pendant trois ans (article L3245-1 du Code du travail) : les éléments du bulletin ${de(nm(premier.ymP))} restent réclamables jusqu'à fin ${limite} environ.`, 9.5, false, GRIS);
     } else c.paragraphe("Vos bulletins ne nécessitent aucune démarche. Je vous conseille de conserver ce bilan avec vos bulletins et vos EP4 : un élément de salaire peut être réclamé pendant trois ans (article L3245-1 du Code du travail).");
     c.y += 2;
     c.place(30);

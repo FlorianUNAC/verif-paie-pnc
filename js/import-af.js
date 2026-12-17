@@ -184,12 +184,18 @@
       else if (/FRAIS DE DEPLACEMENT/.test(t)) frais(lignes, res);
       else if (/CARNET DE VOL/.test(t)) ep5(lignes, res);
     }
-    // Régime : forfait d'étape (référence + 30 min en LC, + 10 min en MC), sinon ratio PV/HC
-    const ecarts = res.decompte.filter(r => r.hv100r !== null).map((r, i) => {
-      const v = res.vols.filter(x => x.ligne === r.vol)[0]; return v && v.vref !== null ? r.hv100r - v.vref : null;
-    }).filter(x => x !== null);
-    if (ecarts.length) res.regime = ecarts.reduce((s, x) => s + x, 0) / ecarts.length > 0.33 ? "LC" : "MC";
-    else if (res.totaux.vol && res.totaux.vol.hcr) { const k = res.totaux.vol.pv / res.totaux.vol.hcr; res.regime = (Math.abs(k - 1.07) < 0.004 || Math.abs(k - 1.10) < 0.004) ? "LC" : "MC"; }
+    // Régime : d'abord le coefficient PV/HC appliqué par Air France sur l'EP4 (vol et sol : LC 1,07 puis 1,10 ; MC 1,08 puis 1,115),
+    // sinon le forfait d'étape (référence + 30 min en LC, + 10 min en MC)
+    const src = res.totaux.total && res.totaux.total.hcr ? res.totaux.total : res.totaux.vol;
+    const k = src && src.hcr > 0.5 && src.pv ? src.pv / src.hcr : null, pres = c => k !== null && Math.abs(k - c) < 0.004;
+    if (pres(1.07) || pres(1.10)) res.regime = "LC";
+    else if (pres(1.08) || pres(1.115)) res.regime = "MC";
+    else {
+      const ecarts = res.decompte.filter(r => r.hv100r !== null).map(r => {
+        const v = res.vols.filter(x => x.ligne === r.vol)[0]; return v && v.vref !== null ? r.hv100r - v.vref : null;
+      }).filter(x => x !== null);
+      if (ecarts.length) res.regime = ecarts.reduce((s, x) => s + x, 0) / ecarts.length > 0.33 ? "LC" : "MC";
+    }
     return res;
   }
 
