@@ -110,3 +110,36 @@ test("régime lu sur le coefficient de l'EP4 quand le profil est resté sur l'au
   const ok = VP.calculAttendu(Object.assign({}, base, { regime: "LC", ep4: ep4(58, 62.06) }));
   assert.equal(ok.regimeCorrige, false);
 });
+
+test("prélèvement à la source : grille des taux par défaut (métropole) selon le mois de versement", () => {
+  assert.equal(VP.tauxParDefaut(1600, "2026-11"), 0);
+  assert.equal(VP.tauxParDefaut(2500, "2026-11"), 5.3);        // exemple de la grille 2026
+  assert.equal(VP.tauxParDefaut(1630, "2026-04"), 0.5);         // grille 2025 jusqu'en avril 2026
+  assert.equal(VP.tauxParDefaut(1630, "2026-05"), 0);           // grille 2026 à partir de mai
+  assert.equal(VP.tauxParDefaut(60000, "2026-11"), 43);
+  assert.equal(VP.tauxParDefaut(2000, "2024-12"), null);
+});
+
+test("prélèvement à la source : montant, base, net payé et taux par défaut repéré", () => {
+  const tot = { brut: "2 150,00", cotisations: "560,00", brutSS: "2 150,00", netAvantImpot: "1 590,00", netImposable: "2 500,00",
+    pas: "132,50", pasBase: "2 500,00", pasTaux: "5,3", netPaye: "1 457,50" };
+  const v = VP.verifier(profilSansEP4("MC", "80,00"), lignePV(89.2), tot, {});
+  const r = id => v.resultats.find(x => x.id === id);
+  assert.equal(r("pascalc").statut, "ok");
+  assert.equal(r("pasbase").statut, "ok");
+  assert.equal(r("pasnet").statut, "ok");
+  assert.equal(r("pastaux").statut, "info");                   // 5,3 % = taux de la grille pour 2 500 €
+  const faux = VP.verifier(profilSansEP4("MC", "80,00"), lignePV(89.2), Object.assign({}, tot, { pas: "150,00", netPaye: "1 440,00" }), {});
+  assert.equal(faux.resultats.find(x => x.id === "pascalc").statut, "verif");
+  const perso = VP.verifier(profilSansEP4("MC", "80,00"), lignePV(89.2), Object.assign({}, tot, { pasMention: "personnalisé" }), {});
+  assert.equal(perso.resultats.find(x => x.id === "pastaux"), undefined);
+});
+
+test("écart en défaveur : estimation du net après cotisations et prélèvement à la source", () => {
+  const tot = { brut: "4 000,00", cotisations: "1 000,00", brutSS: "4 000,00", netImposable: "3 100,00", pasTaux: "10", pasBase: "3 100,00", pas: "310,00" };
+  const v = VP.verifier(profilSansEP4("MC", "80,00"), lignePV(86.4), tot, {});   // ancien coefficient : écart en défaveur
+  const s = v.synthese;
+  assert.ok(s.enDefaveur > 0);
+  proche(s.net.montant, s.enDefaveur * (1 - 0.25 - 0.775 * 0.10), 0.011);
+  assert.equal(s.net.tauxPAS, 10);
+});

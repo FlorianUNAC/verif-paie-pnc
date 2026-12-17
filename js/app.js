@@ -368,7 +368,10 @@
     if (fusion) {
       B.lignes = B.lignes.concat(nouvelles);
       const tb = B.totaux || {};
-      B.totaux = { brut: add(tb.brut, t.brut), cotisations: add(tb.cotisations, t.cotisations), netAvantImpot: add(tb.netAvantImpot, t.netAvantImpot ?? t.netBulletin), netPaye: add(tb.netPaye, t.netPaye) };
+      B.totaux = { brut: add(tb.brut, t.brut), cotisations: add(tb.cotisations, t.cotisations), netAvantImpot: add(tb.netAvantImpot, t.netAvantImpot ?? t.netBulletin), netPaye: add(tb.netPaye, t.netPaye),
+        brutSS: add(tb.brutSS, t.brutSS), pas: add(tb.pas, t.pas), pasBase: add(tb.pasBase, t.pasBase), pasTaux: tb.pasTaux ?? t.pasTaux, pasMention: tb.pasMention || t.pasMention,
+        // le cartouche « Mensuel » du dernier bulletin du mois reprend le net imposable de tout le mois
+        netImposable: Math.max(P(tb.netImposable) || 0, P(t.netImposable) || 0) || "", netImposableAnnuel: t.netImposableAnnuel ?? tb.netImposableAnnuel };
       const inf = B.infos || {};
       for (const [k, v] of Object.entries(b.infos || {})) {
         if (k === "decouchersParMois") { inf[k] = inf[k] || {}; for (const [mm, x] of Object.entries(v)) inf[k][mm] = (inf[k][mm] || 0) + x; }
@@ -381,7 +384,8 @@
       B.sources = sources.concat([{ signature, complementaire: !!m.complementaire }]);
     } else {
       B.lignes = nouvelles;
-      B.totaux = { brut: t.brut, cotisations: t.cotisations, netAvantImpot: t.netAvantImpot ?? t.netBulletin, netPaye: t.netPaye };
+      B.totaux = { brut: t.brut, cotisations: t.cotisations, netAvantImpot: t.netAvantImpot ?? t.netBulletin, netPaye: t.netPaye,
+        brutSS: t.brutSS, pas: t.pas, pasBase: t.pasBase, pasTaux: t.pasTaux, pasMention: t.pasMention, netImposable: t.netImposable, netImposableAnnuel: t.netImposableAnnuel };
       B.infos = b.infos || {}; B.observations = b.observations || []; B.meta = m;
       B.sources = [{ signature, complementaire: !!m.complementaire }];
     }
@@ -553,12 +557,13 @@
       <div class="tuile principale"><img src="img/${manque ? "reclamation" : "pieces"}.svg" alt=""><div>
         <span>${manque ? "Écart estimé en défaveur de l'adhérent" : (s.enFaveur ? "Écart estimé en faveur de l'adhérent" : (s.ecarts ? "Points à signaler" : "Résultat du contrôle"))}</span>
         <b>${manque ? VP.fmtE(s.enDefaveur) : (s.enFaveur ? VP.fmtE(s.enFaveur) : (s.ecarts ? s.ecarts + " écart(s)" : "Aucun écart"))}</b>
-        ${manque && s.enFaveur ? `<span>et ${VP.fmtE(s.enFaveur)} en sa faveur</span>` : ""}</div></div>
+        ${manque && s.enFaveur ? `<span>et ${VP.fmtE(s.enFaveur)} en sa faveur</span>` : ""}
+        ${manque && s.net ? `<span>soit environ ${VP.fmtE(s.net.montant)} net après cotisations${s.net.tauxPAS ? ` et impôt (${VP.fmtN(s.net.tauxPAS)} %)` : ""}</span>` : ""}</div></div>
       <div class="tuile ok"><b>${s.ok}</b><span>point(s) conforme(s)</span></div>
       <div class="tuile ecart"><b>${s.ecarts}</b><span>écart(s)</span></div>
       <div class="tuile verif"><b>${s.verif}</b><span>à vérifier</span></div>`;
 
-    const ordre = ["Primes de vol", "Heures supplémentaires", "Concordance EP4 ↔ bulletin", "Immobilisations sol et délégation", "Contrôle de l'EP4", "Éléments fixes", "Absences", "Arrêt maladie", "Calcul des lignes", "Totaux", "À savoir"];
+    const ordre = ["Primes de vol", "Heures supplémentaires", "Concordance EP4 ↔ bulletin", "Immobilisations sol et délégation", "Contrôle de l'EP4", "Éléments fixes", "Absences", "Arrêt maladie", "Calcul des lignes", "Totaux", "Prélèvement à la source", "À savoir"];
     const groupes = ordre.map(g => [g, v.resultats.filter(r => r.groupe === g)]).filter(([, l]) => l.length);
     $("#resultats").innerHTML = groupes.length ? groupes.map(([g, l]) => `<div class="groupe-res">${g}</div>` + l.map(r => `
       <div class="res ${r.statut}"><span class="ic">${ICONES[r.statut]}</span>

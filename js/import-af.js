@@ -283,8 +283,27 @@
         if (/MONTANT NET SOCIAL/.test(T)) { res.totaux.netSocial = nums[0]; continue; }
         if (/NET BULLETIN/.test(T)) { res.totaux.netBulletin = nums[nums.length - 1]; section = section === "autres" ? "autres" : section; continue; }
         if (/NET A PAYER AVANT IMPOT/.test(T)) { res.totaux.netAvantImpot = nums[nums.length - 1]; section = null; continue; }
-        if (/IMPOT SUR LE REVENU PRELEVE A LA SOURCE/.test(T) && !/TOTAUX/.test(T)) { res.totaux.pas = nums[nums.length - 1]; continue; }
-        if (/^MENSUEL/.test(T)) {
+        if (/IMPOT SUR LE REVENU PRELEVE A LA SOURCE/.test(T) && !/TOTAUX/.test(T)) {
+          // Ligne du prélèvement à la source : base, taux (%) et montant retenu ; mention du type de taux s'il est imprimé
+          res.totaux.pas = Math.abs(nums[nums.length - 1] || 0);
+          if (nums.length >= 3) { res.totaux.pasBase = nums[0]; res.totaux.pasTaux = nums[nums.length - 2]; }
+          else if (nums.length === 2) res.totaux.pasBase = nums[0];
+          const mt = T.match(/TAUX (NON PERSONNALISE|PERSONNALISE|INDIVIDUALISE|NEUTRE|PAR DEFAUT)/);
+          if (mt) res.totaux.pasMention = mt[1].toLowerCase().replace("personnalise", "personnalisé").replace("individualise", "individualisé").replace("par defaut", "par défaut");
+          continue;
+        }
+        if (/^MENSUEL|^ANNUEL/.test(T)) {
+          // Colonnes « NET IMPOSABLE » et « IMPOT PRELEVE A LA SOURCE » du cartouche des totaux (valeurs alignées à droite sous l'en-tête)
+          const hT = lignes.find(x => x.c.some(c => c.s === "NET IMPOSABLE"));
+          const col = re => {
+            const h = hT && hT.c.find(c => re.test(c.s)); if (!h) return null;
+            const d = l.c.filter(c => nbFR(c.s) !== null).map(c => [c, Math.abs(c.u + c.w - (h.u + h.w))]).sort((a, b) => a[1] - b[1])[0];
+            return d && d[1] < 25 ? nbFR(d[0].s) : null;
+          };
+          const ni = col(/^NET IMPOSABLE$/), pm = col(/^IMPOT PRELEVE/);
+          if (/^ANNUEL/.test(T)) { if (ni !== null) res.totaux.netImposableAnnuel = ni; if (pm !== null) res.totaux.pasAnnuel = Math.abs(pm); continue; }
+          if (ni !== null) res.totaux.netImposable = ni;
+          if (pm !== null) res.totaux.pasMois = Math.abs(pm);
           const hdr = lignes.find(x => x.c.some(c => /^Net (à payer|payé)/.test(c.s)));
           const hNet = hdr && hdr.c.find(c => /^Net (à payer|payé)/.test(c.s));
           const cNet = hNet && l.c.filter(c => nbFR(c.s) !== null).sort((p, q) => Math.abs(centre(p) - centre(hNet)) - Math.abs(centre(q) - centre(hNet)))[0];

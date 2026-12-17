@@ -8,10 +8,10 @@
   const FR = [179, 56, 103], FR_PALE = [236, 214, 223], FOND = [235, 235, 235], ENCRE = [58, 56, 60], GRIS = [118, 113, 116], BLANC = [255, 255, 255],
     VERT = [36, 150, 62], ROUGE = [192, 32, 46], JAUNE = [255, 237, 0], FILET = [220, 214, 217], ROSE_TXT = [255, 226, 236], GRIS_CLAIR = [168, 162, 165];
   const LIBELLE = { ok: "Conforme", ecart: "Écart", verif: "À vérifier", info: "Information" };
-  const ORDRE = ["Primes de vol", "Heures supplémentaires", "Concordance EP4 ↔ bulletin", "Immobilisations sol et délégation", "Contrôle de l'EP4", "Éléments fixes", "Absences", "Arrêt maladie", "Calcul des lignes", "Totaux", "À savoir"];
+  const ORDRE = ["Primes de vol", "Heures supplémentaires", "Concordance EP4 ↔ bulletin", "Immobilisations sol et délégation", "Contrôle de l'EP4", "Éléments fixes", "Absences", "Arrêt maladie", "Calcul des lignes", "Totaux", "Prélèvement à la source", "À savoir"];
   const DOMAINES = { "Primes de vol": "primes de vol", "Heures supplémentaires": "heures supplémentaires", "Concordance EP4 ↔ bulletin": "concordance entre l'EP4 et le bulletin",
     "Immobilisations sol et délégation": "immobilisations sol et délégation", "Contrôle de l'EP4": "cohérence de l'EP4", "Éléments fixes": "éléments fixes", "Absences": "absences",
-    "Arrêt maladie": "arrêt maladie et indemnités journalières", "Calcul des lignes": "calcul de chaque ligne (quantité × taux)", "Totaux": "totaux du bulletin" };
+    "Arrêt maladie": "arrêt maladie et indemnités journalières", "Calcul des lignes": "calcul de chaque ligne (quantité × taux)", "Totaux": "totaux du bulletin", "Prélèvement à la source": "prélèvement à la source de l'impôt" };
   // Les conseils « Demandez… » s'adressent à l'adhérent : le délégué s'en charge, on les retire des documents
   const courrier = t => String(t || "").replace(/\s*Demandez[^.]*\./g, "").trim();
   const nomComplet = p => [p && p.prenom, p && p.nom].filter(Boolean).join(" ");
@@ -374,7 +374,10 @@
       else c.paragraphe("Le détail de chaque vérification figure en annexe.", 9.5, false, GRIS);
       c.y += 3;
 
-      if (ecarts.length) { c.bandeau("ecarts", "", Math.min(120, 40 + ecarts.length * 17)); c.tableauEcarts(ecarts, s, VP, "votre"); }
+      if (ecarts.length) {
+        c.bandeau("ecarts", "", Math.min(120, 40 + ecarts.length * 17)); c.tableauEcarts(ecarts, s, VP, "votre");
+        if (s.net && s.enDefaveur) c.paragraphe(`Ces montants sont bruts. Une fois régularisés, ils seront soumis aux cotisations salariales (environ ${VP.fmtN(s.net.tauxCotis)} % sur ce bulletin)${s.net.tauxPAS !== null ? ` et au prélèvement à la source au taux de ${VP.fmtN(s.net.tauxPAS)} %` : ""} : vous percevrez environ ${VP.fmtE(s.net.montant)} net.`, 9.5, false, GRIS);
+      }
       if (verifs.length) { c.bandeau("points"); verifs.forEach(r => c.point(r, courrier(r.detail))); c.y += 4; }
 
       // Suite à donner

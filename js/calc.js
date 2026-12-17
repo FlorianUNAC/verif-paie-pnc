@@ -32,6 +32,11 @@
       plafonds: [["2025-04-01", 41.47], ["2026-02-01", 41.95], ["2026-07-01", 42.97]],   // 1,4 Smic, selon la date de début de l'arrêt
       maintienJours: 180, effectifsJours: 90           // Air France : maintien du salaire 180 jours par année civile
     },                                      // barème kilométrique domicile - base appliqué par Air France
+    // Prélèvement à la source : grille des taux par défaut, métropole (CGI art. 204 H, III ; BOI-BAREME-000037), base mensuelle < borne → taux %
+    pasGrille: [
+      ["2025-05", [[1620, 0], [1683, 0.5], [1791, 1.3], [1911, 2.1], [2042, 2.9], [2151, 3.5], [2294, 4.1], [2714, 5.3], [3107, 7.5], [3539, 9.9], [3983, 11.9], [4648, 13.8], [5574, 15.8], [6974, 17.9], [8711, 20], [12091, 24], [16376, 28], [25706, 33], [55062, 38], [Infinity, 43]]],
+      ["2026-05", [[1635, 0], [1698, 0.5], [1807, 1.3], [1928, 2.1], [2060, 2.9], [2170, 3.5], [2315, 4.1], [2738, 5.3], [3135, 7.5], [3571, 9.9], [4019, 11.9], [4690, 13.8], [5624, 15.8], [7037, 17.9], [8789, 20], [12200, 24], [16523, 28], [25937, 33], [55558, 38], [Infinity, 43]]]
+    ],
     primesFonction: {                                    // montants mensuels bruts au 1er octobre 2026
       CC: { MC: { HC: 262.26, C1: 242.26, C2: 222.26 }, LC: { HC: 161.14, C1: 141.14, C2: 121.14 } },
       CCP: { HC: 597.32, C1: 491.13, C2: 345.11 }
@@ -69,6 +74,12 @@
     return ymActivite >= NOUVEAU_COEF ? c.apres : c.avant;
   }
   function ancienCoef(regime) { return (REGLES.coef[regime] || REGLES.coef.MC).avant; }
+  // Taux par défaut du prélèvement à la source pour une base mensuelle, selon le mois de versement (null avant mai 2025)
+  function tauxParDefaut(base, ymPaie) {
+    const g = REGLES.pasGrille.filter(([d]) => d <= (ymPaie || "")).pop();
+    if (!g || !(base >= 0)) return null;
+    return g[1].find(([borne]) => base < borne)[1];
+  }
 
   function primeFonctionReference(fonction, regime, classe, ymPaie) {
     if (ymPaie < NOUVELLES_PRIMES_FONCTION) return null;
@@ -785,6 +796,39 @@
       }
     }
 
+    /* 7 bis. Prélèvement à la source de l'impôt sur le revenu */
+    const GP = "Prélèvement à la source";
+    const pasM = Math.abs(parseNombre(t.pas)), pasB = parseNombre(t.pasBase), pasT = parseNombre(t.pasTaux), netImp = parseNombre(t.netImposable);
+    const navi = parseNombre(t.netAvantImpot), npaye = parseNombre(t.netPaye), mention = String(t.pasMention || "");
+    if (isFinite(pasB) || isFinite(pasM)) {
+      if (isFinite(pasB) && isFinite(pasT) && isFinite(pasM)) {
+        const att = arr(pasB * pasT / 100), ok = Math.abs(att - pasM) <= 0.011;
+        add({ id: "pascalc", groupe: GP, statut: ok ? "ok" : "verif", impact: 0, attendu: fmtE(att), paye: fmtE(pasM),
+          titre: ok ? `Impôt prélevé juste : ${fmtE(pasM)} (taux ${fmtN(pasT)} %)` : `Impôt prélevé : ${fmtE(pasM)} au lieu de ${fmtE(att)}`,
+          detail: `Base ${fmtE(pasB)} × taux ${fmtN(pasT)} % = ${fmtE(att)}${mention ? ` · taux ${mention}` : ""}.` +
+            (ok ? "" : " Un prélèvement erroné n'est pas une perte définitive (il est régularisé avec l'impôt de l'année), mais il modifie le net payé du mois.") });
+      }
+      if (isFinite(pasB) && isFinite(netImp) && netImp > 0) {
+        const ok = Math.abs(pasB - netImp) <= 0.05;
+        add({ id: "pasbase", groupe: GP, statut: ok ? "ok" : "verif", impact: 0, attendu: fmtE(netImp), paye: fmtE(pasB),
+          titre: ok ? `Base du prélèvement = net imposable du mois (${fmtE(netImp)})` : `Base du prélèvement (${fmtE(pasB)}) différente du net imposable (${fmtE(netImp)})`,
+          detail: ok ? "Le prélèvement s'applique au net imposable : salaire soumis, moins les cotisations déductibles, plus la CSG non déductible et la CRDS ; les frais non fiscalisés en sont exclus."
+            : "Si un bulletin complémentaire a été émis ce mois-ci, importez-le aussi : sa base s'ajoute à celle du bulletin principal." });
+      }
+      if (isFinite(navi) && isFinite(npaye) && isFinite(pasM)) {
+        const att = arr(navi - pasM), ok = Math.abs(att - npaye) <= 0.05;
+        add({ id: "pasnet", groupe: GP, statut: ok ? "ok" : "verif", impact: 0, attendu: fmtE(att), paye: fmtE(npaye),
+          titre: ok ? `Net payé juste après impôt (${fmtE(npaye)})` : `Net payé : ${fmtE(npaye)} au lieu de ${fmtE(att)}`,
+          detail: `Net à payer avant impôt ${fmtE(navi)} − impôt prélevé à la source ${fmtE(pasM)} = ${fmtE(att)}.` });
+      }
+      if (isFinite(pasT) && isFinite(pasB)) {
+        const g = tauxParDefaut(pasB, p.ymPaie), perso = /^(personnalis|individualis)/.test(mention);
+        if (/non personnalis|neutre|par d/.test(mention) || (!perso && g !== null && pasT > 0 && Math.abs(pasT - g) < 0.001))
+          add({ id: "pastaux", groupe: GP, statut: "info", titre: `Taux non personnalisé appliqué (${fmtN(pasT)} %)`,
+            detail: `${g !== null ? `C'est le taux de la grille par défaut pour une base de ${fmtE(pasB)}. ` : ""}Soit l'adhérent a choisi le taux non personnalisé, soit Air France n'a pas reçu son taux : à vérifier sur impots.gouv.fr (Gérer mon prélèvement à la source). Si ce taux dépasse son taux réel, l'excédent lui est rendu l'été suivant.` });
+      }
+    }
+
     /* 8. À savoir */
     const lsur = deType("surnet");
     if (lsur.length) add({ id: "surnet", groupe: "À savoir", statut: "info", titre: `${lsur.length} retenue(s) ou remboursement(s) sur le net`,
@@ -810,14 +854,23 @@
       arret: "Code de la sécurité sociale, art. R323-1 (carence) ; Air France : maintien du salaire 180 jours par année civile", ijcpam: "Code de la sécurité sociale, art. R323-4 et R323-5 (plafond 1,4 Smic)",
       ijretenue: "Relevé d'indemnités journalières de l'Assurance Maladie ; maintien du salaire Air France",
       garrep: "Accord droit syndical Exploitation aérienne 2023-2027 : garantie mensuelle de rémunération", cfess: "Code du travail, art. L2145-6",
-      conges: "AC PNC 2023-2028, chap. B, art. 5.7", maladie: "AC PNC 2023-2028, chap. C, art. 2.1", brut: "Bulletin de paie", net: "Bulletin de paie" };
+      conges: "AC PNC 2023-2028, chap. B, art. 5.7", maladie: "AC PNC 2023-2028, chap. C, art. 2.1", brut: "Bulletin de paie", net: "Bulletin de paie",
+      pascalc: "CGI, art. 204 A et 204 H (taux transmis par l'administration fiscale)", pasbase: "CGI, art. 204 F (assiette : net imposable)", pasnet: "Bulletin de paie",
+      pastaux: "CGI, art. 204 H, III ; BOI-BAREME-000037 (grille des taux par défaut)" };
     res.forEach(r => { if (!r.ref && REFS[r.id]) r.ref = REFS[r.id]; });
     const ecarts = res.filter(r => r.statut === "ecart");
     const enDefaveur = ecarts.filter(r => (r.impact || 0) > 0).reduce((s, r) => s + r.impact, 0);
     const enFaveur = ecarts.filter(r => (r.impact || 0) < 0).reduce((s, r) => s - r.impact, 0);
+    // Ce que l'écart représente en net : cotisations salariales et prélèvement à la source aux taux de ce bulletin (estimation)
+    const brutSS = parseNombre(t.brutSS), cotT = Math.abs(parseNombre(t.cotisations));
+    let net = null;
+    if (enDefaveur > 0 && isFinite(brutSS) && brutSS > 0 && isFinite(cotT) && cotT < brutSS) {
+      const tauxCotis = cotT / brutSS, partImposable = isFinite(netImp) && netImp > 0 ? netImp / brutSS : 1 - tauxCotis, tx = isFinite(pasT) ? pasT / 100 : 0;
+      net = { montant: arr(enDefaveur * (1 - tauxCotis - partImposable * tx)), tauxCotis: arr(tauxCotis * 100, 1), tauxPAS: isFinite(pasT) ? pasT : null };
+    }
     return { attendu: A, resultats: res, synthese: {
       ok: res.filter(r => r.statut === "ok").length, ecarts: ecarts.length,
-      verif: res.filter(r => r.statut === "verif").length, enDefaveur: arr(enDefaveur), enFaveur: arr(enFaveur) } };
+      verif: res.filter(r => r.statut === "verif").length, enDefaveur: arr(enDefaveur), enFaveur: arr(enFaveur), net } };
   }
 
   function ymLong(ym) {
@@ -837,7 +890,7 @@
   function fmtH(x) { return nf2.format(arr(x, 2)); }
   function fmtHM(x) { const m = Math.round(n(x) * 60); return Math.floor(m / 60) + "h" + String(m % 60).padStart(2, "0"); }
 
-  const VP = { REGLES, NOUVEAU_COEF, parseNombre, ymAjoute, ymLong, coefPVHC, cmt, majoration10h, calculRotation, calculAttendu, verifier, recalculEP4, coefEP4, analyseArrets, plafondIJ, ijNetJour, fmtD,
-    primeFonctionReference, fmtE, fmtPV, fmtC, fmtH, fmtHM };
+  const VP = { REGLES, NOUVEAU_COEF, tauxParDefaut, parseNombre, ymAjoute, ymLong, coefPVHC, cmt, majoration10h, calculRotation, calculAttendu, verifier, recalculEP4, coefEP4, analyseArrets, plafondIJ, ijNetJour, fmtD,
+    primeFonctionReference, fmtE, fmtPV, fmtC, fmtH, fmtHM, fmtN };
   if (typeof module !== "undefined" && module.exports) module.exports = VP; else root.VP = VP;
 })(typeof window !== "undefined" ? window : globalThis);
