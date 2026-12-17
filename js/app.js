@@ -463,7 +463,12 @@
       for (const r of res.docs) {
         const nom = r.capture.noms.join(", ");
         if (r.type === "ep4" && !(r.entete && r.entete.ym && r.totaux && r.totaux.totalPV)) { bilan.push(`<span style="color:var(--verif)">${esc(nom)} : EP4 en capture d'écran, tableau des vols illisible. Demandez à l'adhérent le PDF de son EP4 (MyPeopleDoc ou CrewWeb).</span>`); continue; }
-        if (r.type === "inconnu") { bilan.push(`<span style="color:var(--verif)">${esc(nom)} : document non reconnu. Une capture doit montrer le haut de la page (« Bulletin de paie » et « Éléments de revenu brut »), nette et sans zoom.</span>`); continue; }
+        const petite = r.capture.largeur < 900;
+        if (r.type === "inconnu") {
+          bilan.push(`<span style="color:var(--verif)">${esc(nom)} : ${petite ? `image trop petite (${r.capture.largeur} pixels de large) : elle a sans doute été réduite par la messagerie. Demandez à l'adhérent le PDF du document (MyPeopleDoc › Partager › Enregistrer dans Fichiers) ou, à défaut, la capture d'origine envoyée comme fichier` : "ce n'est pas un bulletin, une EP4 ou un relevé d'IJ (planning, autre écran ?). Pour un bulletin, la capture doit montrer le haut de la page (« Bulletin de paie » et « Éléments de revenu brut »), nette et sans zoom"}.</span>`);
+          continue;
+        }
+        if (petite) bilan.push(`<span style="color:var(--verif)">${esc(nom)} : image de petite taille (${r.capture.largeur} pixels de large), lecture peu fiable : préférez le PDF.</span>`);
         lus.push({ f: { name: nom }, r });
       }
     };

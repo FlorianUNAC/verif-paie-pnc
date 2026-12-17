@@ -51,7 +51,7 @@
     cv.width = Math.round(cw * f); cv.height = Math.round(ch * f);
     const cc = cv.getContext("2d"); cc.imageSmoothingQuality = "high"; cc.drawImage(bmp, cx, cy, cw, ch, 0, 0, cv.width, cv.height);
     bmp.close && bmp.close();
-    return { canvas: cv, w: cv.width, h: cv.height };
+    return { canvas: cv, w: cv.width, h: cv.height, largeur: cw };
   }
 
   /* ---------- Lignes → fragments pdf.js ---------- */
@@ -121,7 +121,7 @@
       try {
         const im = await preparer(f);
         const lignes = await reconnaitre(im.canvas, p => progres && progres(i, fichiers.length, p));
-        lues.push({ f, dim: { w: im.w, h: im.h }, lignes });
+        lues.push({ f, dim: { w: im.w, h: im.h }, lignes, largeur: im.largeur });
       } catch (e) { lues.push({ f, erreur: e.message || String(e) }); }
     }
     return assembler(lues, AF);
@@ -148,8 +148,9 @@
       let items = versItems(neuves, x.dim.w, x.dim.h);
       const genre = AF.detecter([items]);
       const prec = groupes[groupes.length - 1];
-      if (genre === "autre" && prec) { prec.pages.push(items); prec.noms.push(x.f.name); continue; }   // suite du document précédent
-      groupes.push({ genre, pages: [items], noms: [x.f.name] });
+      // Image non reconnue juste après un document reconnu : suite de ce document (bas de page, page 2) ; sinon, image à part
+      if (genre === "autre" && prec && prec.genre !== "autre") { prec.pages.push(items); prec.noms.push(x.f.name); prec.largeur = Math.min(prec.largeur, x.largeur || 9999); continue; }
+      groupes.push({ genre, pages: [items], noms: [x.f.name], largeur: x.largeur || 9999 });
     }
     const docs = groupes.map(g => {
       const pages = g.genre === "bulletin-af" || g.genre === "autre" ? g.pages.map(ajusterBulletin) : g.pages;
@@ -158,7 +159,7 @@
       else if (g.genre === "bulletin-af") r = AF.lireBulletinAF(pages);
       else if (g.genre === "ij") r = AF.lireReleveIJ(pages);
       else r = { type: "inconnu" };
-      r.capture = { noms: g.noms, doutes: pages.flatMap(doutes) };
+      r.capture = { noms: g.noms, doutes: pages.flatMap(doutes), largeur: g.largeur, texte: g.pages.flat().length };
       return r;
     });
     return { docs, erreurs };
