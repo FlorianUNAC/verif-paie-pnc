@@ -187,3 +187,16 @@ test("SMMG proratisé par les jours de congés SGMM et comparé au complément d
   assert.equal(r.statut, "ecart");
   assert.ok(Math.abs(r.impact - (smmg - 10)) < 0.02);
 });
+
+test("ligne « GARANTIE MENSUELLE REMUNERATION » d'un PNC : montant garanti comparé au SMMG proratisé", () => {
+  const p = { ...profilSansEP4("LC", "54,20"), pvei: 25.02 };
+  const lignes = [{ libelle: "TRAITEMENT FIXE", type: "fixe", nombre: "", taux: "", montant: "2 150,00" },
+    { libelle: "PAIEMENT PV VOL + MAJO NUIT + V.L.D", type: "pv", nombre: "57,99", taux: "25,02", montant: "1 450,91" },
+    { libelle: "GARANTIE MENSUELLE REMUNERATION", type: "garantie", nombre: "1 804,85", taux: "1450,91", montant: "353,94" },
+    { libelle: "COMPLEMENT SGMM", type: "conges", nombre: "5,00", taux: "88,76", montant: "443,80" },
+    { libelle: "COMPLEMENT SGMM", type: "conges", nombre: "6,00", taux: "88,76", montant: "532,56" }];
+  const r = VP.verifier(p, lignes, {}, {}).resultats.find(x => x.id === "mg");
+  assert.equal(r.statut, "ok");
+  assert.match(r.titre, /SMMG appliqué : 1.804,85/);
+  assert.match(r.detail, /19\/30/);
+});

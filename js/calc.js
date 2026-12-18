@@ -462,22 +462,20 @@
       const mgE = mgPVm * A.pvei;
       const prorata = `${presMG}/30${jSGMMbul ? ` : ${fmtN(jSGMMbul)} j de congés (SGMM)` : ""}${jArret ? `${jSGMMbul ? "," : " :"} ${fmtN(jArret)} j d'arrêt` : ""}`;
       const calcMG = `${A.regime === "LC" ? `${fmtN(REGLES.mgCoefLC)} × ` : ""}${REGLES.mgPV} PV × ${prorata} = ${fmtPV(mgPVm)} PV × ${fmtE(A.pvei)} = ${fmtE(mgE)}`;
-      const lsmmg = lgar.filter(l => /SALAIRE MENSUEL|MIN(IMUM|I|\.)? ?GARANTI/i.test(l.libelle) && !/^(RAP|REG)/.test(l.code || ""));
-      const ldeleg = lgar.filter(l => /GARANTIE MENSUELLE REMUN/i.test(l.libelle) && !/^(RAP|REG)/.test(l.code || ""));
+      // Lignes de garantie du mois (hors rappels) : « COMPLEMENT SALAIRE MENSUEL MINIMUM GARANTI » ou « GARANTIE MENSUELLE REMUNERATION »
+      const lsmmg = lgar.filter(l => /SALAIRE MENSUEL|SMMG|MIN(IMUM|I|\.)? ?GARANTI|GARANTIE MENSUELLE/i.test(l.libelle) && !/^(RAP|REG)/.test(l.code || ""));
       if (lsmmg.length) {
-        // Complément versé sur la ligne « COMPLEMENT SALAIRE MENSUEL MINIMUM GARANTI » comparé au complément calculé
-        const verse = lsmmg.reduce((x, l) => x + (val(l, "montant") || 0), 0), attendu = Math.max(0, mgE - payeE), diff = attendu - verse;
-        add({ id: "mg", groupe: "Primes de vol", statut: diff > 1 ? "ecart" : diff < -1 ? "info" : "ok", impact: diff > 1 ? eur(diff) : 0, attendu: fmtE(attendu), paye: fmtE(verse),
-          titre: diff > 1 ? `Complément SMMG : ${fmtE(verse)} au lieu de ${fmtE(attendu)}` : diff < -1 ? `Complément SMMG supérieur au calcul (${fmtE(verse)} pour ${fmtE(attendu)})` : `Complément SMMG juste (${fmtE(verse)})`,
-          detail: `Minimum garanti : ${calcMG} ; primes de vol payées : ${fmtE(payeE)} ; complément dû : ${fmtE(attendu)}.` + (diff > 1 ? " Demandez le détail des trentièmes retenus à la gestion PNC." : "") });
-      } else if (ldeleg.length) {
-        // Garantie de rémunération des représentants : elle remplace le SMMG lorsqu'elle est plus favorable
-        const garanti = ldeleg.reduce((x, l) => x + (val(l, "nombre") || 0), 0), compl = ldeleg.reduce((x, l) => x + (val(l, "montant") || 0), 0);
-        const ok = garanti + 0.5 >= mgE;
-        add({ id: "mg", groupe: "Primes de vol", statut: ok ? "ok" : "verif", impact: 0, attendu: `au moins ${fmtE(mgE)}`, paye: fmtE(garanti),
-          titre: ok ? `Garantie de rémunération des représentants : ${fmtE(garanti)} garantis, au-dessus du SMMG` : `Garantie des représentants (${fmtE(garanti)}) inférieure au SMMG (${fmtE(mgE)})`,
-          detail: `Primes de vol garanties : ${fmtE(garanti)} (payées ${fmtE(payeE)} + complément ${fmtE(compl)}) · SMMG : ${calcMG}.` +
-            (jDeleg >= REGLES.delegation.seuilGarantie ? ` Avec ${fmtN(jDeleg)} jours de délégation, c'est la garantie des représentants qui s'applique (voir « Immobilisations sol et délégation »).` : "") });
+        // Montant garanti par Air France : colonne « Quantité » quand elle porte la garantie (> PV payées), sinon PV payées + complément
+        const verse = lsmmg.reduce((x, l) => x + (val(l, "montant") || 0), 0);
+        const base = lsmmg.reduce((x, l) => x + (val(l, "nombre") || 0), 0);
+        const garanti = base > payeE + 0.5 ? base : payeE + verse;
+        const plein = (A.regime === "LC" ? REGLES.mgCoefLC : 1) * REGLES.mgPV * A.pvei, trentAF = plein ? garanti / plein * 30 : 0;
+        const diff = mgE - garanti;
+        add({ id: "mg", groupe: "Primes de vol", statut: diff > 1 ? "ecart" : "ok", impact: diff > 1 ? eur(diff) : 0, attendu: `au moins ${fmtE(mgE)}`, paye: fmtE(garanti),
+          titre: diff > 1 ? `SMMG : ${fmtE(garanti)} garantis au lieu de ${fmtE(mgE)}` : `SMMG appliqué : ${fmtE(garanti)} garantis (complément de ${fmtE(verse)})`,
+          detail: `SMMG calculé : ${calcMG}. Air France garantit ${fmtE(garanti)} (primes de vol payées ${fmtE(payeE)} + complément ${fmtE(verse)}), soit l'équivalent de ${fmtN(arr(trentAF, 2))} trentièmes.` +
+            (diff > 1 ? " Demandez à la gestion PNC le nombre de trentièmes retenus." : (garanti > mgE + 1 ? " Le montant garanti par Air France est supérieur au calcul : rien à réclamer." : "")) +
+            (jDeleg >= REGLES.delegation.seuilGarantie ? ` Avec ${fmtN(jDeleg)} jours de délégation, la garantie de rémunération des représentants s'applique aussi (voir « Immobilisations sol et délégation »).` : "") });
       } else if (lgar.length) {
         const garTotal = lgar.reduce((x, l) => x + (val(l, "nombre") || 0), 0);
         const ok = totalPaye + 0.5 >= Math.max(mgE, A.pvActivite * A.pvei);
