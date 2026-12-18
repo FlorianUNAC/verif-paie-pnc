@@ -297,6 +297,11 @@
   function majRecap() {
     rendreCalculArret();
     const A = VP.calculAttendu(entrees());
+    // Même SMMG que la vérification : proratisé selon les jours SGMM et d'arrêt lus sur le bulletin
+    if (etat.bulletin && etat.bulletin.lignes && etat.bulletin.lignes.length) {
+      try { const v = VP.verifier(entrees(), etat.bulletin.lignes, etat.bulletin.totaux, { infos: etat.bulletin.infos, observations: etat.bulletin.observations, cotisations: etat.bulletin.cotisations });
+        if (v.attendu) { A.mg = v.attendu.mg; A.pvDues = v.attendu.pvDues; A.presenceMG = v.attendu.presenceMG; } } catch (e) {}
+    }
     const pv = A.pvei > 0;
     $("#recap").innerHTML = `
       <h3>Ce qui est dû</h3><div class="sous">Activité ${deMois(nomMois(ymActivite()))} · ${A.regime}</div>
@@ -307,7 +312,7 @@
         ${A.pvNuit ? `<dt>PV de nuit</dt><dd>${VP.fmtPV(A.pvNuit)}</dd>` : ""}
         ${A.pv10 ? `<dt>PV vols &gt; 10 h</dt><dd>${VP.fmtPV(A.pv10)}</dd>` : ""}
         ${A.pvMaladie ? `<dt>PV maladie</dt><dd>${VP.fmtPV(A.pvMaladie)}</dd>` : ""}
-        <dt>Minimum garanti (accord)</dt><dd>${VP.fmtPV(A.mg)} PV</dd>
+        <dt>SMMG${A.presenceMG !== undefined && A.presenceMG < 30 ? ` (${A.presenceMG}/30)` : ""}</dt><dd>${VP.fmtPV(A.mg)} PV</dd>
         <div class="gros"><span>PV dues au minimum</span><b>${VP.fmtPV(A.pvDues)}</b></div>
         ${pv ? `<dt>Soit</dt><dd>${VP.fmtE(A.pvDues * A.pvei)}</dd>` : ""}
         <dt>HC décomptées / seuil</dt><dd>${VP.fmtH(A.hcD)} / ${VP.fmtH(A.seuil)}</dd>

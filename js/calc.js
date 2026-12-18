@@ -423,6 +423,11 @@
 
     /* 2. Primes de vol et minimum garanti */
     const lpv = deType("pv"), lgar = deType("garantie");
+    const jSGMMbul = L.filter(l => /SGMM/i.test(l.libelle) && !/^(RAP|REG)/.test(l.code || "")).reduce((x, l) => x + (val(l, "nombre") || 0), 0);
+    const jArret = (A.jMaladie || 0) + (A.jAT || 0);
+    const presMG = Math.max(0, Math.min(A.presence + (A.jMaladie || 0), 30 - jSGMMbul - jArret));
+    const mgPVm = (A.regime === "LC" ? REGLES.mgCoefLC : 1) * presMG * REGLES.mgPV / 30;
+    A.mg = mgPVm; A.presenceMG = presMG; A.pvDues = Math.max(A.pvActivite, mgPVm);
     if (A.pvei > 0 && (A.hcR > 0 || A.mg > 0)) {
       const qte = lpv.reduce((s, l) => s + (val(l, "nombre") ?? (val(l, "montant") || 0) / A.pvei), 0);
       const payeE = somme(lpv, "montant"), garE = somme(lgar, "montant");
@@ -453,20 +458,36 @@
           detail: detail + (couvert && qte < A.pvActivite ? " · Sans effet sur la paie ce mois : le minimum garanti couvre l'écart." : "") +
             (ancien ? ` · Depuis l'activité d'octobre 2026, 1 HC rémunérée = ${fmtC(A.coef)} PV (${A.regime}).` : "") });
       }
-      // Minimum garanti
-      const mgE = A.mg * A.pvei;
-      if (lgar.length) {
-        const garTotal = lgar.reduce((s, l) => s + (val(l, "nombre") || 0), 0);
+      // Salaire mensuel minimum garanti (SMMG) : proratisé selon les trentièmes de congés (jours SGMM du bulletin) et d'arrêt de travail
+      const mgE = mgPVm * A.pvei;
+      const prorata = `${presMG}/30${jSGMMbul ? ` : ${fmtN(jSGMMbul)} j de congés (SGMM)` : ""}${jArret ? `${jSGMMbul ? "," : " :"} ${fmtN(jArret)} j d'arrêt` : ""}`;
+      const calcMG = `${A.regime === "LC" ? `${fmtN(REGLES.mgCoefLC)} × ` : ""}${REGLES.mgPV} PV × ${prorata} = ${fmtPV(mgPVm)} PV × ${fmtE(A.pvei)} = ${fmtE(mgE)}`;
+      const lsmmg = lgar.filter(l => /SALAIRE MENSUEL|MIN(IMUM|I|\.)? ?GARANTI/i.test(l.libelle) && !/^(RAP|REG)/.test(l.code || ""));
+      const ldeleg = lgar.filter(l => /GARANTIE MENSUELLE REMUN/i.test(l.libelle) && !/^(RAP|REG)/.test(l.code || ""));
+      if (lsmmg.length) {
+        // Complément versé sur la ligne « COMPLEMENT SALAIRE MENSUEL MINIMUM GARANTI » comparé au complément calculé
+        const verse = lsmmg.reduce((x, l) => x + (val(l, "montant") || 0), 0), attendu = Math.max(0, mgE - payeE), diff = attendu - verse;
+        add({ id: "mg", groupe: "Primes de vol", statut: diff > 1 ? "ecart" : diff < -1 ? "info" : "ok", impact: diff > 1 ? eur(diff) : 0, attendu: fmtE(attendu), paye: fmtE(verse),
+          titre: diff > 1 ? `Complément SMMG : ${fmtE(verse)} au lieu de ${fmtE(attendu)}` : diff < -1 ? `Complément SMMG supérieur au calcul (${fmtE(verse)} pour ${fmtE(attendu)})` : `Complément SMMG juste (${fmtE(verse)})`,
+          detail: `Minimum garanti : ${calcMG} ; primes de vol payées : ${fmtE(payeE)} ; complément dû : ${fmtE(attendu)}.` + (diff > 1 ? " Demandez le détail des trentièmes retenus à la gestion PNC." : "") });
+      } else if (ldeleg.length) {
+        // Garantie de rémunération des représentants : elle remplace le SMMG lorsqu'elle est plus favorable
+        const garanti = ldeleg.reduce((x, l) => x + (val(l, "nombre") || 0), 0), compl = ldeleg.reduce((x, l) => x + (val(l, "montant") || 0), 0);
+        const ok = garanti + 0.5 >= mgE;
+        add({ id: "mg", groupe: "Primes de vol", statut: ok ? "ok" : "verif", impact: 0, attendu: `au moins ${fmtE(mgE)}`, paye: fmtE(garanti),
+          titre: ok ? `Garantie de rémunération des représentants : ${fmtE(garanti)} garantis, au-dessus du SMMG` : `Garantie des représentants (${fmtE(garanti)}) inférieure au SMMG (${fmtE(mgE)})`,
+          detail: `Primes de vol garanties : ${fmtE(garanti)} (payées ${fmtE(payeE)} + complément ${fmtE(compl)}) · SMMG : ${calcMG}.` +
+            (jDeleg >= REGLES.delegation.seuilGarantie ? ` Avec ${fmtN(jDeleg)} jours de délégation, c'est la garantie des représentants qui s'applique (voir « Immobilisations sol et délégation »).` : "") });
+      } else if (lgar.length) {
+        const garTotal = lgar.reduce((x, l) => x + (val(l, "nombre") || 0), 0);
         const ok = totalPaye + 0.5 >= Math.max(mgE, A.pvActivite * A.pvei);
         add({ id: "mg", groupe: "Primes de vol", statut: ok ? "ok" : "verif", impact: 0, attendu: `au moins ${fmtE(Math.max(mgE, A.pvActivite * A.pvei))}`, paye: fmtE(totalPaye),
           titre: ok ? `Garantie mensuelle appliquée : complément de ${fmtE(garE)}` : `Garantie mensuelle inférieure de ${fmtE(Math.max(mgE, A.pvActivite * A.pvei) - totalPaye)} au minimum calculé`,
-          detail: `Primes de vol garanties par Air France : ${fmtE(garTotal || totalPaye)} (PV payées ${fmtE(payeE)} + complément ${fmtE(garE)}) · minimum selon l'accord : ${fmtPV(A.mg)} PV × ${fmtE(A.pvei)} = ${fmtE(mgE)} (${A.presence} trentièmes de présence${A.jSansCertif ? `, dont ${A.jSansCertif} j de maladie sans certificat déduits` : ""}).` +
-            (ok && garTotal > mgE + 1 ? " Le montant garanti par Air France est supérieur à ce minimum : rien à réclamer." : (ok ? "" : " Demandez le détail du calcul de la garantie à la gestion PNC.")) +
-            (jDeleg >= REGLES.delegation.seuilGarantie ? ` Avec ${fmtN(jDeleg)} jours de délégation, c'est la garantie de rémunération des représentants qui s'applique (voir « Immobilisations sol et délégation »).` : "") });
-      } else if (A.garantieAppliquee && lpv.length) {
+          detail: `Primes de vol garanties : ${fmtE(garTotal || totalPaye)} (PV payées ${fmtE(payeE)} + complément ${fmtE(garE)}) · SMMG : ${calcMG}.` + (ok ? "" : " Demandez le détail du calcul de la garantie à la gestion PNC.") });
+      } else if (lpv.length) {
         const manque = mgE - totalPaye;
-        if (manque > 0.5) add({ id: "mg", groupe: "Primes de vol", statut: "ecart", impact: eur(manque), titre: "Minimum garanti non appliqué", attendu: `${fmtPV(A.mg)} PV = ${fmtE(mgE)}`, paye: fmtE(totalPaye),
-          detail: `Activité : ${fmtPV(A.pvActivite)} PV, minimum garanti : ${fmtPV(A.mg)} PV (${A.presence} trentièmes de présence). Aucune ligne de garantie sur le bulletin.` });
+        if (manque > 0.5) add({ id: "mg", groupe: "Primes de vol", statut: "ecart", impact: eur(manque), titre: "Salaire mensuel minimum garanti non appliqué", attendu: fmtE(mgE), paye: fmtE(totalPaye),
+          detail: `Activité : ${fmtPV(A.pvActivite)} PV ; SMMG : ${calcMG}. Aucune ligne de complément sur le bulletin.` });
       }
       const tauxLus = [...new Set(lpv.map(l => val(l, "taux")).filter(x => x > 0).map(x => arr(x, 4)))];
       const autres = tauxLus.filter(t => Math.abs(t - A.pvei) > 0.011 && Math.abs(t - A.pvei * A.coef) > 0.011 && Math.abs(t - A.pvei * A.coefAncien) > 0.011);

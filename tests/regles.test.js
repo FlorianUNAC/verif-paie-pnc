@@ -169,3 +169,21 @@ test("assiette des cotisations selon la DFS (acceptée, refusée, plafond attein
   assert.equal(r(ctrl(3700, "appliquee"), "dfs").statut, "verif");    // mars : le plafond de 7 600 € ne peut pas être atteint
   assert.equal(r(ctrl(3300, ""), "dfs").dfsMode, "partielle");
 });
+
+test("SMMG proratisé par les jours de congés SGMM et comparé au complément du bulletin", () => {
+  // LC, 11 jours de congés payés en SGMM (5 + 6) : minimum = 1,127 × 85 PV × 19/30
+  const p = { ...profilSansEP4("LC", "54,20"), pvei: 25.02 };
+  const pv = 57.99, smmg = 1.127 * 85 * 19 / 30 * 25.02 - pv * 25.02;
+  const lignes = [...lignePV(pv).map(l => l.type === "pv" ? { ...l, taux: "25,02", montant: (pv * 25.02).toFixed(2).replace(".", ",") } : l),
+    { libelle: "COMPLEMENT SGMM", type: "conges", nombre: "5,00", taux: "88,76", montant: "443,80" },
+    { libelle: "COMPLEMENT SGMM", type: "conges", nombre: "6,00", taux: "88,76", montant: "532,56" },
+    { libelle: "COMPLEMENT SALAIRE MENSUEL MINIMUM GARANTI", type: "garantie", nombre: "", taux: "", montant: smmg.toFixed(2).replace(".", ",") }];
+  let r = VP.verifier(p, lignes, {}, {}).resultats.find(x => x.id === "mg");
+  assert.equal(r.statut, "ok");
+  assert.match(r.detail, /19\/30 : 11 j de congés \(SGMM\)/);
+  // Complément versé trop faible : écart chiffré
+  lignes[4] = { ...lignes[4], montant: "10,00" };
+  r = VP.verifier(p, lignes, {}, {}).resultats.find(x => x.id === "mg");
+  assert.equal(r.statut, "ecart");
+  assert.ok(Math.abs(r.impact - (smmg - 10)) < 0.02);
+});
