@@ -290,7 +290,7 @@
     const tf = n(p.tf), pvei = n(p.pvei);
     const a = p.absences || {};
     const AR = analyseArrets(p);
-    const jMaladie0 = n(a.maladie), jConges = n(a.conges), jAT = n(a.at) || (AR ? AR.parType.at : 0), jInapt = n(a.inaptitude), jSansSolde = n(a.sansSolde);
+    const jMaladie0 = n(a.maladie), jConges = n(a.conges), jAT = n(a.at) || (AR ? trentiemes(AR.parType.at, p.ymActivite) : 0), jInapt = n(a.inaptitude), jSansSolde = n(a.sansSolde);
     const maladieLongue = !!a.maladieLongue || !!(AR && AR.longueurMax > 10);
     const taux = p.tempsAlterne && REGLES.seuilHSTempsAlterne[p.tempsAlterne] ? p.tempsAlterne : null;
     let jMaladie = jMaladie0;
@@ -301,7 +301,9 @@
     const jSansCertif = joursObs(/MAL\.?\s?S\/?\s?CERTIF|SANS CERTIF/);
     if (!jMaladie && ep4) jMaladie = joursObs(/^MAL(ADIE)?\b(?!\.?\s?S\/?\s?CERTIF)/);
     if (!jMaladie0 && AR) jMaladie = AR.parType.maladie;   // arrêts de tous les bulletins et relevés importés (un arrêt requalifié en accident du travail ne compte plus en maladie)
-    jMaladie = Math.min(30, jMaladie);   // en trentièmes : un mois entier d'arrêt compte pour 30, quel que soit le nombre de jours du mois
+    // Jours calendaires convertis en trentièmes, comme la paie Air France : arrondi de jours × 30 ÷ nombre de jours du mois
+    // (30 jours d'arrêt en mars = 29/30 ; 20 jours en février = 21/30 ; un mois entier = 30/30)
+    if (!jMaladie0) jMaladie = trentiemes(jMaladie, p.ymActivite); else jMaladie = Math.min(30, jMaladie);
 
     let hcVolR, hcVolD, hcSolR, hcSolD, pvNuit, pvNuitAncien, unites10, hNuit, rotations = [], recalcul = null, kEP4 = null;
     let presence, joursAbattement;
@@ -383,6 +385,8 @@
   function tolerance(m) { return Math.max(0.05, Math.abs(m) * 0.002); }
   const sansAcc = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
 
+  function joursDuMois(ym) { const [y, m] = String(ym || "").split("-").map(Number); return y && m ? new Date(Date.UTC(y, m, 0)).getUTCDate() : 30; }
+  function trentiemes(jours, ym) { return jours > 0 ? Math.min(30, Math.round(jours * 30 / joursDuMois(ym))) : 0; }
   function joursDansMois(du, au, ym) {
     const [y, m] = ym.split("-").map(Number);
     const d0 = Math.max(Date.parse(du), Date.UTC(y, m - 1, 1)), d1 = Math.min(Date.parse(au), Date.UTC(y, m, 0));
@@ -795,7 +799,7 @@
             detail: base + ` Air France retient les IJ de tous les jours d'arrêt, sans les 3 jours de carence : c'est normal si l'arrêt prolonge un arrêt du mois précédent. Importez l'attestation de paiement des IJ (ameli) pour le confirmer.` });
         else if (deduit > attBrut) add({ id: "ijretenue", groupe: G, statut: estime ? "verif" : "ecart", impact: estime ? 0 : eur(deduit - attBrut), estime, attendu: `${fmtE(attBrut)} au plus`, paye: fmtE(deduit),
           titre: `Retenue d'IJ supérieure de ${fmtE(deduit - attBrut)} aux IJ versées par la Sécurité sociale`, detail: base + " Air France ne peut déduire que les IJ réellement versées pour la période." });
-        else add({ id: "ijretenue", groupe: G, statut: "verif", impact: 0, attendu: fmtE(attBrut), paye: fmtE(deduit),
+        else add({ id: "ijretenue", groupe: G, statut: "info", impact: 0, attendu: fmtE(attBrut), paye: fmtE(deduit),   // en faveur de l'adhérent
           titre: `Retenue d'IJ inférieure de ${fmtE(attBrut - deduit)} au relevé (en votre faveur pour l'instant)`, detail: base + " Une régularisation peut suivre sur un prochain bulletin." });
       }
     }
@@ -833,7 +837,7 @@
     const joursObs = p.ymActivite ? obsConges.reduce((s, o) => s + joursDansMois(o.du, o.au, p.ymActivite), 0) : 0;
     // Les jours d'accident du travail sont aussi payés en SGMM
     const jATc = A.arrets ? A.arrets.parType.at : (A.jAT || 0);
-    const joursC = joursObs ? joursObs + jATc : A.joursSGMM;
+    const joursC = joursObs ? trentiemes(joursObs + jATc, p.ymActivite) : A.joursSGMM;   // en trentièmes
     if (joursC > 0) {
       const det = `${joursObs || joursC} jour(s) de congés` + (joursObs ? ` (observations du bulletin : ${obsConges.map(o => `${o.du.slice(8)}/${o.du.slice(5, 7)} au ${o.au.slice(8)}/${o.au.slice(5, 7)}`).join(", ")})` : "") +
         (joursObs && jATc ? ` + ${jATc} jour(s) d'accident du travail` : "") +
@@ -871,7 +875,7 @@
     const brutT = parseNombre(t.brut);
     let brutSS = parseNombre(t.brutSS);
     // Totaux mensuels qui englobent un autre bulletin du mois (complémentaire non importé) : les bases des cotisations Urssaf, toutes identiques, font foi
-    const basesU = [...new Set(cots.filter(c => !c.code && c.base !== null && /Maladie|ACCIDENT DU TRAVAIL|d[ée]plafonn|FAMILLE|Ch[ôo]mage/i.test(c.libelle) && !/Compl[ée]mentaire|CRPN|Pr[ée]voyance|Suppl[ée]mentaire/i.test(c.libelle)).map(c => arr(c.base)))];
+    const basesU = d.fusion ? [] : [...new Set(cots.filter(c => !c.code && c.base !== null && /Maladie|ACCIDENT DU TRAVAIL|d[ée]plafonn|FAMILLE|Ch[ôo]mage/i.test(c.libelle) && !/Compl[ée]mentaire|CRPN|Pr[ée]voyance|Suppl[ée]mentaire/i.test(c.libelle)).map(c => arr(c.base)))];
     const complManquant = basesU.length === 1 && isFinite(brutSS) && Math.abs(basesU[0] - brutSS) > 1 && !(d.meta && d.meta.complementaire);
     if (complManquant) {
       add({ id: "complementaire", groupe: "Totaux", statut: "info", impact: 0, attendu: fmtE(basesU[0]), paye: fmtE(brutSS),
@@ -915,29 +919,39 @@
       add({ id: "dfs", groupe: GC, statut, impact: 0, titre, detail, dfsMode: pleine ? "pleine" : partielle ? "partielle" : aucune ? "aucune" : "inexpliquee", attendu: pleine || partielle ? fmtE(soumis - abatt) : fmtE(soumis), paye: fmtE(brutSS) });
     }
     if (cots.length && isFinite(brutSS)) {
-      const princ = cots.filter(c => !c.code);
-      // Cotisations Urssaf : base = brut Sécurité sociale
-      const urssaf = princ.filter(c => /Maladie|ACCIDENT DU TRAVAIL|d[ée]plafonn|FAMILLE|Ch[ôo]mage/i.test(c.libelle) && !/Compl[ée]mentaire|CRPN|Pr[ée]voyance|Suppl[ée]mentaire/i.test(c.libelle) && c.base !== null);
-      if (urssaf.length) {
-        const faux = urssaf.filter(c => Math.abs(c.base - brutSS) > 0.05);
-        add({ id: "assiette", groupe: GC, statut: faux.length ? "verif" : "ok", impact: 0,
-          titre: faux.length ? `Base de ${faux.length} cotisation(s) différente du brut Sécurité sociale` : `Cotisations Urssaf calculées sur ${fmtE(brutSS)}`,
-          detail: faux.length ? faux.map(c => `${c.libelle} : base ${fmtE(c.base)}`).join(" · ") + ` (attendu ${fmtE(brutSS)}).` : `Maladie, accidents du travail, vieillesse déplafonnée, famille et chômage : base = brut Sécurité sociale (${fmtE(brutSS)}).` });
-      }
-      // Vieillesse plafonnée : base = brut SS dans la limite du plafond mensuel
-      const pl = princ.find(c => /plafonn[ée]e$/i.test(c.libelle) && !/d[ée]plafonn/i.test(c.libelle)), PASS = passMensuel(p.ymPaie);
-      if (pl && PASS && !cots.some(c => c.code && /plafonn[ée]e$/i.test(c.libelle) && !/d[ée]plafonn/i.test(c.libelle))) {
-        const att = Math.min(brutSS, PASS), ok = Math.abs(pl.base - att) <= 0.05;
-        add({ id: "plafond", groupe: GC, statut: ok ? "ok" : "verif", impact: 0, titre: ok ? `Vieillesse plafonnée sur ${fmtE(att)}` : `Vieillesse plafonnée : base ${fmtE(pl.base)} au lieu de ${fmtE(att)}`,
-          detail: `Base = brut Sécurité sociale dans la limite du plafond mensuel (${fmtE(PASS)}).` });
-      }
-      // CRPN : base = brut hors frais professionnels (soumis ou non), sans abattement DFS
-      const crpn = princ.find(c => /Fond de retraite/i.test(c.libelle) && c.base !== null);
-      if (crpn && isFinite(brutT)) {
-        const frais = L.filter(l => ["ir", "transport"].includes(l.type)).reduce((x, l) => x + (val(l, "montant") || 0), 0), att = arr(brutT - frais), ok = Math.abs(crpn.base - att) <= 0.05;
-        add({ id: "crpn", groupe: GC, statut: ok ? "ok" : "verif", impact: 0, titre: ok ? `Retraite CRPN calculée sur ${fmtE(att)}` : `Base de la retraite CRPN : ${fmtE(crpn.base)} au lieu de ${fmtE(att)}`,
-          detail: `Brut ${fmtE(brutT)} − frais professionnels ${fmtE(frais)} (repas, transport, véhicule) = ${fmtE(att)} ; la DFS ne s'applique pas à cette base.` });
-      }
+      // Bulletin principal + complémentaire du même mois : bases additionnées par cotisation quand les lignes REG du complémentaire
+      // régularisent ce mois-ci ; sinon (régularisation d'anciens mois) le bulletin principal seul. La lecture la plus cohérente est retenue.
+      const agreges = Object.values(cots.reduce((acc, c) => { const k = String(c.libelle).toLowerCase().replace(/\s+/g, " ").trim();
+        if (!acc[k]) acc[k] = { ...c, code: "", base: null };
+        if (c.base !== null) acc[k].base = arr((acc[k].base || 0) + c.base); return acc; }, {}));
+      const controlesBases = (princ, fusionne) => {
+        const R = [];
+        // Cotisations Urssaf : base = brut Sécurité sociale
+        const urssaf = princ.filter(c => /Maladie|ACCIDENT DU TRAVAIL|d[ée]plafonn|FAMILLE|Ch[ôo]mage/i.test(c.libelle) && !/Compl[ée]mentaire|CRPN|Pr[ée]voyance|Suppl[ée]mentaire/i.test(c.libelle) && c.base !== null);
+        if (urssaf.length) {
+          const faux = urssaf.filter(c => Math.abs(c.base - brutSS) > 0.05);
+          R.push({ id: "assiette", groupe: GC, statut: faux.length ? "verif" : "ok", impact: 0,
+            titre: faux.length ? `Base de ${faux.length} cotisation(s) différente du brut Sécurité sociale` : `Cotisations Urssaf calculées sur ${fmtE(brutSS)}`,
+            detail: faux.length ? faux.map(c => `${c.libelle} : base ${fmtE(c.base)}`).join(" · ") + ` (attendu ${fmtE(brutSS)}).` : `Maladie, accidents du travail, vieillesse déplafonnée, famille et chômage : base = brut Sécurité sociale (${fmtE(brutSS)}).` });
+        }
+        // Vieillesse plafonnée : base = brut SS dans la limite du plafond mensuel
+        const pl = princ.find(c => /plafonn[ée]e$/i.test(c.libelle) && !/d[ée]plafonn/i.test(c.libelle)), PASS = passMensuel(p.ymPaie);
+        if (pl && PASS && (fusionne || !cots.some(c => c.code && /plafonn[ée]e$/i.test(c.libelle) && !/d[ée]plafonn/i.test(c.libelle)))) {
+          const att = Math.min(brutSS, PASS), ok = Math.abs(pl.base - att) <= 0.05;
+          R.push({ id: "plafond", groupe: GC, statut: ok ? "ok" : "verif", impact: 0, titre: ok ? `Vieillesse plafonnée sur ${fmtE(att)}` : `Vieillesse plafonnée : base ${fmtE(pl.base)} au lieu de ${fmtE(att)}`,
+            detail: `Base = brut Sécurité sociale dans la limite du plafond mensuel (${fmtE(PASS)}).` });
+        }
+        // CRPN : base = brut hors frais professionnels (soumis ou non), sans abattement DFS
+        const crpn = princ.find(c => /Fond de retraite/i.test(c.libelle) && c.base !== null);
+        if (crpn && isFinite(brutT)) {
+          const frais = L.filter(l => ["ir", "transport"].includes(l.type)).reduce((x, l) => x + (val(l, "montant") || 0), 0), att = arr(brutT - frais), ok = Math.abs(crpn.base - att) <= 0.05;
+          R.push({ id: "crpn", groupe: GC, statut: ok ? "ok" : "verif", impact: 0, titre: ok ? `Retraite CRPN calculée sur ${fmtE(att)}` : `Base de la retraite CRPN : ${fmtE(crpn.base)} au lieu de ${fmtE(att)}`,
+            detail: `Brut ${fmtE(brutT)} − frais professionnels ${fmtE(frais)} (repas, transport, véhicule) = ${fmtE(att)} ; la DFS ne s'applique pas à cette base.` });
+        }
+        return R;
+      };
+      const essais = d.fusion ? [controlesBases(agreges, true), controlesBases(cots.filter(c => !c.code), false)] : [controlesBases(cots.filter(c => !c.code), false)];
+      essais.sort((x, y) => x.filter(r => r.statut !== "ok").length - y.filter(r => r.statut !== "ok").length)[0].forEach(add);
       // Montant de chaque cotisation = base × taux salarial
       const avecTaux = cots.filter(c => c.base !== null && c.taux !== null && c.salarie !== null);
       if (avecTaux.length) {

@@ -299,7 +299,7 @@
     const A = VP.calculAttendu(entrees());
     // Même SMMG que la vérification : proratisé selon les jours SGMM et d'arrêt lus sur le bulletin
     if (etat.bulletin && etat.bulletin.lignes && etat.bulletin.lignes.length) {
-      try { const v = VP.verifier(entrees(), etat.bulletin.lignes, etat.bulletin.totaux, { infos: etat.bulletin.infos, observations: etat.bulletin.observations, cotisations: etat.bulletin.cotisations });
+      try { const v = VP.verifier(entrees(), etat.bulletin.lignes, etat.bulletin.totaux, { infos: etat.bulletin.infos, observations: etat.bulletin.observations, cotisations: etat.bulletin.cotisations, fusion: (etat.bulletin.sources || []).length > 1 });
         if (v.attendu) { A.mg = v.attendu.mg; A.pvDues = v.attendu.pvDues; A.presenceMG = v.attendu.presenceMG; } } catch (e) {}
     }
     const pv = A.pvei > 0;
@@ -505,7 +505,14 @@
   const sauverDepot = () => { try { localStorage.setItem(CLE_DEPOT, JSON.stringify(depot)); } catch (e) { /* stockage plein : liste gardée pour la session */ } };
   const matDoc = r => String((r.meta && r.meta.matricule) || (r.entete && r.entete.matricule) || "").replace(/\D/g, "");
   const moisDoc = r => r.type === "ep4" ? (r.entete && r.entete.ym) || "" : r.type === "bulletin" ? (r.meta && r.meta.ymPaie) || "" : r.type === "ij" ? ((r.ij || []).map(x => x.du).sort()[0] || (r.meta && r.meta.periode && r.meta.periode.du) || "").slice(0, 7) : "";
-  function empreinte(r) { const t = JSON.stringify(r); let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return r.type + ":" + moisDoc(r) + ":" + h; }
+  // Empreinte d'un document : le même bulletin, EP4 ou relevé reçu deux fois (dans deux PDF différents) n'est gardé qu'une fois
+  function empreinte(r) {
+    const t = r.totaux || {}, m = r.meta || {};
+    if (r.type === "bulletin" && m.ymPaie && isFinite(t.brut)) return ["bulletin", m.ymPaie, m.payeLe || "", m.complementaire ? "C" : "", t.brut, t.netAvantImpot ?? t.netBulletin ?? ""].join(":");
+    if (r.type === "ep4" && r.entete && r.entete.ym) return ["ep4", r.entete.ym, t.totalPV ?? "", t.nb30 ?? "", (r.decompte || []).length].join(":");
+    if (r.type === "ij" && (r.ij || []).length) return ["ij", ...r.ij.map(x => [x.du, x.au, x.jours, x.journalier].join("/"))].join(":");
+    const s = JSON.stringify(r); let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return r.type + ":" + moisDoc(r) + ":" + h;
+  }
   function ajouterAuDepot(lus) {
     // Document d'un autre adhérent (autre matricule) : on repart d'un dépôt vide
     const mats = new Set(depot.map(d => matDoc(d.r)).filter(Boolean)), nv = lus.map(x => matDoc(x.r)).filter(Boolean);
@@ -668,7 +675,7 @@
   /* ---------- Résultats ---------- */
   function majResultats() {
     const partielM = etat.activite.mode === "ep4" && !etat.activite.ep4 && etat.bulletin.lignes.length > 0;   // bulletin sans son EP4
-    const v = VP.verifier(entrees(), etat.bulletin.lignes, etat.bulletin.totaux, { infos: etat.bulletin.infos, observations: etat.bulletin.observations, cotisations: etat.bulletin.cotisations, partiel: partielM });
+    const v = VP.verifier(entrees(), etat.bulletin.lignes, etat.bulletin.totaux, { infos: etat.bulletin.infos, observations: etat.bulletin.observations, cotisations: etat.bulletin.cotisations, fusion: (etat.bulletin.sources || []).length > 1, partiel: partielM });
     if (v.attendu.regimeCorrige && etat.profil.regime !== v.attendu.regime) { etat.profil.regime = v.attendu.regime; (etat.profil.detecte = etat.profil.detecte || {}).regime = "EP4"; majProfilUI(); sauver(); }   // régime lu sur l'EP4
     // DFS : un abattement constaté sur le bulletin indique que l'adhérent l'a acceptée (sauf choix saisi dans le profil)
     const rd = v.resultats.find(r => r.id === "dfs"), dt = etat.profil.detecte = etat.profil.detecte || {};
@@ -859,12 +866,12 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
         sansActivite = !ep && moisSansActivite();
         if (sansActivite) etat.activite.mode = "rapide";
         if (ep || sansActivite) {
-          v = VP.verifier(entrees(), etat.bulletin.lignes, etat.bulletin.totaux, { infos: etat.bulletin.infos, observations: etat.bulletin.observations, cotisations: etat.bulletin.cotisations });
+          v = VP.verifier(entrees(), etat.bulletin.lignes, etat.bulletin.totaux, { infos: etat.bulletin.infos, observations: etat.bulletin.observations, cotisations: etat.bulletin.cotisations, fusion: (etat.bulletin.sources || []).length > 1 });
           jeu = jeuDeTest(v);
         } else {
           // EP4 absente : contrôle partiel du bulletin (garanties, arrêts et IJ, fixe, totaux, cotisations, impôt)
           partiel = true;
-          v = VP.verifier(entrees(), etat.bulletin.lignes, etat.bulletin.totaux, { infos: etat.bulletin.infos, observations: etat.bulletin.observations, cotisations: etat.bulletin.cotisations, partiel: true });
+          v = VP.verifier(entrees(), etat.bulletin.lignes, etat.bulletin.totaux, { infos: etat.bulletin.infos, observations: etat.bulletin.observations, cotisations: etat.bulletin.cotisations, fusion: (etat.bulletin.sources || []).length > 1, partiel: true });
         }
       }
       lignes.push({ ymP, ymA, ep4: ep, bulletins: bs, v, rappels, jeu, sansActivite, partiel });

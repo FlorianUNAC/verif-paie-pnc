@@ -320,8 +320,10 @@
           const hNet = hdr && hdr.c.find(c => /^Net (à payer|payé)/.test(c.s));
           const cNet = hNet && l.c.filter(c => nbFR(c.s) !== null).sort((p, q) => Math.abs(centre(p) - centre(hNet)) - Math.abs(centre(q) - centre(hNet)))[0];
           if (cNet) res.totaux.netPaye = nbFR(cNet.s);
-          const vals = l.c.filter(c => nbFR(c.s) !== null);
-          if (vals[0]) res.totaux.brutSS = nbFR(vals[0].s);
+          // Brut Sécurité sociale : colonne de l'en-tête (vide sur un bulletin complémentaire, dont la ligne ne porte que le net payé)
+          const bs = col(/^BRUT SECURITE SOCIALE$/);
+          if (bs !== null) res.totaux.brutSS = bs;
+          else if (!hT) { const vals = l.c.filter(c => nbFR(c.s) !== null && c !== cNet); if (vals[0]) res.totaux.brutSS = nbFR(vals[0].s); }
           continue;
         }
         if (section === "cotis") {
@@ -426,11 +428,16 @@
   // Fragments d'un même mot écrits bout à bout (« É » « l » « é » « ments ») : recollés en un seul élément
   function recoller(items) {
     const out = [];
+    const colle = (a, b) => a && b && a.transform && b.transform && Math.abs(a.transform[5] - b.transform[5]) < 0.5 && Math.abs(a.transform[0] - b.transform[0]) < 0.01 && Math.abs(a.transform[4] + (a.width || 0) - b.transform[4]) < 0.6;
     for (const it of items) {
-      const p = out[out.length - 1];
+      const p = out[out.length - 1], pp = out[out.length - 2];
+      // Fragment collé à un espace lui-même collé au fragment précédent (« Net » « » « à » « payer ») : une seule chaîne
+      if (p && pp && it.str && /^[a-zà-ÿ]/.test(it.str) && /[A-Za-zÀ-ÿ]$/.test(pp.str || "") && p.str !== undefined && !p.str.trim() && p.str.length && pp.str && pp.str.trim() && colle(pp, p) && Math.abs(p.transform[5] - it.transform[5]) < 0.5 && it.transform[4] - (p.transform[4] + (p.width || 0)) > -0.6 && it.transform[4] - (p.transform[4] + (p.width || 0)) < 3.5) {
+        out.splice(-2, 2, { ...pp, str: pp.str + " " + it.str, width: it.transform[4] + (it.width || 0) - pp.transform[4] }); continue;
+      }
       if (p && it.str && p.str && p.str.trim() && it.str.trim() && p.transform && it.transform && Math.abs(p.transform[5] - it.transform[5]) < 0.5 &&
           Math.abs(p.transform[0] - it.transform[0]) < 0.01 && Math.abs(p.transform[4] + (p.width || 0) - it.transform[4]) < 0.6) {
-        out[out.length - 1] = { ...p, str: p.str + it.str, width: (p.width || 0) + (it.width || 0) };
+        out[out.length - 1] = { ...p, str: p.str + it.str, width: it.transform[4] + (it.width || 0) - p.transform[4] };
       } else if (it.str && /^\d{3}(,\d+)?$/.test(it.str.trim()) && it.transform) {
         // Milliers séparés en deux éléments (« -1 » « 035,32 ») : nombre recollé
         let k = out.length - 1; if (k >= 0 && out[k].str !== undefined && !out[k].str.trim()) k--;
