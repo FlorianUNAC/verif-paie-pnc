@@ -354,7 +354,15 @@
     depot.addEventListener("drop", e => { if (e.dataTransfer.files.length) lireFichiers([...e.dataTransfer.files], "#msg-import"); });
     fichier.addEventListener("change", async () => { if (fichier.files.length) await lireFichiers([...fichier.files], "#msg-import"); fichier.value = ""; });
     const da = $("#depot-auto"), fa = $("#fichiers-auto");
-    const auto = async fs => { const r = await lireFichiers(fs, "#msg-auto"); if (r.lot) $("#bloc-lot").scrollIntoView({ behavior: "smooth", block: "start" }); else if (r.ep4 && r.bulletin) aller(4); };
+    const auto = async fs => { const r = await lireFichiers(fs, "#msg-auto"); if (r.lot) $("#bloc-lot").scrollIntoView({ behavior: "smooth", block: "start" }); else if (r.ep4 && r.bulletin) aller(4);
+      else if (r.bulletin && !r.ep4 && etat.activite.mode !== "ep4" && moisSansActivite()) {
+        // Mois entier d'absence (arrêt, congés…) : Air France n'édite pas d'EP4, le contrôle se fait sur le bulletin seul
+        const ac = etat.activite; ac.mode = "rapide";
+        ["hcVolR", "hcVolD", "nuit", "vols10", "joursSol", "demiJoursSol", "reserves", "elearning"].forEach(k => { ac[k] = ""; });
+        initialiserValeurs(); sauver();
+        $("#msg-auto").insertAdjacentHTML("beforeend", `<br>Aucune activité en ${nomMois(ymActivite())} (absence sur tout le mois) : pas d'EP4, le contrôle porte sur le bulletin seul.`);
+        aller(4);
+      } };
     ["dragenter", "dragover"].forEach(ev => da.addEventListener(ev, e => { e.preventDefault(); da.classList.add("survol"); }));
     ["dragleave", "drop"].forEach(ev => da.addEventListener(ev, e => { e.preventDefault(); da.classList.remove("survol"); }));
     da.addEventListener("drop", e => { if (e.dataTransfer.files.length) auto([...e.dataTransfer.files]); });
@@ -711,12 +719,22 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
 
   /* ---------- Contrôle de plusieurs mois ---------- */
   let lot = null;
+  // Absence couvrant tout le mois d'activité d'après les observations du bulletin
+  function moisSansActivite() {
+    const ym = ymActivite(), [y, m] = ym.split("-").map(Number), nbJ = new Date(Date.UTC(y, m, 0)).getUTCDate(), jours = new Set();
+    for (const o of etat.bulletin.observations || []) {
+      if (!o || !o.du || !o.au || !/MAL|CONG|\bCP\b|ACCIDENT|\bA\.?T\b|INAPT|SANS SOLDE|MATERNIT|PATERNIT|PARENTAL|DISPO|SUSPENSION/i.test(o.libelle || "")) continue;
+      for (let d = new Date(o.du + "T00:00:00Z"), f = new Date(o.au + "T00:00:00Z"); d <= f; d.setUTCDate(d.getUTCDate() + 1)) { const j = d.toISOString().slice(0, 10); if (j.startsWith(ym)) jours.add(j); }
+    }
+    return jours.size >= nbJ;
+  }
   function chargerMois(ep, bs, ymP) {
     etat.activite = { mode: "ep4", maladieLongue: false, rotations: [], ep4: null };
     etat.bulletin = { lignes: [], totaux: {}, infos: {}, observations: [], meta: {}, sources: [] };
     if (ep) appliquerEP4(ep);
     [...bs].sort((a, b) => !!(a.meta || {}).complementaire - !!(b.meta || {}).complementaire).forEach(b => appliquerBulletin(b));
     if (!bs.length && ymP) { etat.profil.anneePaie = ymP.slice(0, 4); etat.profil.moisPaie = ymP.slice(5); }
+    if (!ep && bs.length && moisSansActivite()) etat.activite.mode = "rapide";   // mois entier d'absence : pas d'EP4
   }
   function rappelsAnciens(L, ymA) {
     const r = { n: 0, total: 0, mois: [] };
@@ -748,16 +766,18 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
     const lignes = [];
     for (const ymP of mois) {
       const ymA = VP.ymAjoute(ymP, -1), ep = E[ymA] || null, bs = B[ymP] || [];
-      let v = null, rappels = null, jeu = null;
+      let v = null, rappels = null, jeu = null, sansActivite = false;
       if (bs.length) {
         chargerMois(ep, bs, ymP);
         rappels = rappelsAnciens(etat.bulletin.lignes, ymA);
-        if (ep) {
+        sansActivite = !ep && moisSansActivite();
+        if (sansActivite) etat.activite.mode = "rapide";
+        if (ep || sansActivite) {
           v = VP.verifier(entrees(), etat.bulletin.lignes, etat.bulletin.totaux, { infos: etat.bulletin.infos, observations: etat.bulletin.observations, cotisations: etat.bulletin.cotisations });
           jeu = jeuDeTest(v);
         }
       }
-      lignes.push({ ymP, ymA, ep4: ep, bulletins: bs, v, rappels, jeu });
+      lignes.push({ ymP, ymA, ep4: ep, bulletins: bs, v, rappels, jeu, sansActivite });
     }
     const s0 = JSON.parse(sauve); etat.activite = s0.activite; etat.bulletin = s0.bulletin;
     lot = { lignes, le: new Date() };
@@ -798,7 +818,7 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
     };
     $("#lot-corps").innerHTML = lot.lignes.map(l => `<tr>
       <td><b>${esc(nomMois(l.ymP))}</b>${l.bulletins.length > 1 ? `<div class="src">+ complémentaire</div>` : ""}</td>
-      <td>${l.ep4 ? esc(nomMois(l.ymA)) : "–"}</td>
+      <td>${l.ep4 ? esc(nomMois(l.ymA)) : l.sansActivite ? "aucune activité" : "–"}</td>
       <td>${badge(l)}</td>
       <td class="c">${l.v && l.v.synthese.enDefaveur ? VP.fmtE(l.v.synthese.enDefaveur) : "–"}</td>
       <td class="c">${l.rappels && l.rappels.n ? `${Math.abs(l.rappels.total) >= 0.01 ? VP.fmtE(l.rappels.total) : `${l.rappels.n} ligne${l.rappels.n > 1 ? "s" : ""}, solde nul`}<div class="src">${l.rappels.mois.map(m => esc(nomMois(m))).join(", ")}</div>` : "–"}</td>

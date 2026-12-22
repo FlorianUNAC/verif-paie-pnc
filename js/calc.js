@@ -301,6 +301,7 @@
     const jSansCertif = joursObs(/MAL\.?\s?S\/?\s?CERTIF|SANS CERTIF/);
     if (!jMaladie && ep4) jMaladie = joursObs(/^MAL(ADIE)?\b(?!\.?\s?S\/?\s?CERTIF)/);
     if (!jMaladie && AR) jMaladie = AR.parType.maladie;
+    jMaladie = Math.min(30, jMaladie);   // en trentièmes : un mois entier d'arrêt compte pour 30, quel que soit le nombre de jours du mois
 
     let hcVolR, hcVolD, hcSolR, hcSolD, pvNuit, pvNuitAncien, unites10, hNuit, rotations = [], recalcul = null, kEP4 = null;
     let presence, joursAbattement;
@@ -446,7 +447,11 @@
         A.pvMaladie ? `forfait maladie : ${fmtPV(A.pvMaladie)} PV` : "",
         `soit ${fmtPV(A.pvActivite)} PV d'activité ; payées : ${fmtPV(qte)} PV`
       ].filter(Boolean).join(" · ");
-      if (!lpv.length) {
+      if (!lpv.length && A.hcR <= 0) {
+        // Mois sans heure créditée (arrêt, congés) : seules les garanties s'appliquent, contrôlées ci-dessous
+        if (A.jMaladie && !lgar.some(l => /MALADIE/i.test(l.libelle))) add({ id: "pv", groupe: "Primes de vol", statut: "verif", titre: "Aucun minimum garanti maladie sur le bulletin",
+          detail: `Pendant l'arrêt : ${REGLES.pvMaladieMois} PV par mois au prorata des jours, soit ${fmtPV(REGLES.pvMaladieMois * A.jMaladie / 30)} PV (${fmtE(REGLES.pvMaladieMois * A.jMaladie / 30 * A.pvei)}) pour ${A.jMaladie} jours. Ils peuvent être payés sur un prochain bulletin.` });
+      } else if (!lpv.length) {
         add({ id: "pv", groupe: "Primes de vol", statut: "verif", titre: "Aucune ligne de primes de vol sur le bulletin", detail: `Attendu : ${fmtPV(A.pvActivite)} PV d'activité (${fmtE(A.pvActivite * A.pvei)}).` });
       } else if (Math.abs(qte - A.pvActivite) <= 0.05) {
         add({ id: "pv", groupe: "Primes de vol", statut: "ok", titre: `Primes de vol d'activité conformes (${fmtPV(qte)} PV)`, detail, attendu: `${fmtPV(A.pvActivite)} PV`, paye: `${fmtPV(qte)} PV` });
@@ -776,6 +781,10 @@
         if (attBrut === null) add({ id: "ijretenue", groupe: G, statut: "verif", paye: fmtE(deduit), titre: `Retenue d'IJ de ${fmtE(deduit)} : importez le relevé ameli pour la contrôler`, detail: base });
         else if (Math.abs(deduit - attBrut) <= tol || Math.abs(deduit - attNet) <= tol) add({ id: "ijretenue", groupe: G, statut: "ok", attendu: fmtE(Math.abs(deduit - attBrut) <= tol ? attBrut : attNet), paye: fmtE(deduit),
           titre: `Retenue d'IJ conforme : ${fmtE(deduit)} (${Math.abs(deduit - attBrut) <= tol ? "IJ brutes" : "IJ nettes"})`, detail: base });
+        else if (estime && !R.jours && AR.joursCarence && Math.abs(lijM.reduce((x, l) => x + Math.abs(val(l, "nombre") || 0), 0) - AR.joursArret) < 0.01 && Math.abs(deduit - AR.joursArret * (jx || 0)) <= tol)
+          add({ id: "ijretenue", groupe: G, statut: "verif", impact: 0, attendu: `${AR.joursIndemnisables} à ${AR.joursArret} j × ${fmtE(jx)}`, paye: fmtE(deduit),
+            titre: `Retenue d'IJ sur ${AR.joursArret} jours : arrêt probablement prolongé, sans carence`,
+            detail: base + ` Air France retient les IJ de tous les jours d'arrêt, sans les 3 jours de carence : c'est normal si l'arrêt prolonge un arrêt du mois précédent. Importez l'attestation de paiement des IJ (ameli) pour le confirmer.` });
         else if (deduit > attBrut) add({ id: "ijretenue", groupe: G, statut: estime ? "verif" : "ecart", impact: estime ? 0 : eur(deduit - attBrut), estime, attendu: `${fmtE(attBrut)} au plus`, paye: fmtE(deduit),
           titre: `Retenue d'IJ supérieure de ${fmtE(deduit - attBrut)} aux IJ versées par la Sécurité sociale`, detail: base + " Air France ne peut déduire que les IJ réellement versées pour la période." });
         else add({ id: "ijretenue", groupe: G, statut: "verif", impact: 0, attendu: fmtE(attBrut), paye: fmtE(deduit),
