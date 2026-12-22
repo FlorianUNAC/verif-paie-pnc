@@ -71,6 +71,13 @@
       </label>
       <div class="msg-import" id="msg-auto"></div>
     </div>
+    <div class="carte" id="docs-importes" hidden>
+      <div class="entete-depot"><h2><span class="pastille"></span><span>Documents importés</span></h2><span class="aide" id="depot-nb"></span></div>
+      <p class="aide">Retirez un document importé par erreur, remplacez-le par la bonne version, ou ouvrez-le pour corriger une valeur (EP4 : étape Activité ; bulletin : étape Bulletin). Le contrôle est recalculé aussitôt.</p>
+      <div class="defile"><table class="tab-ep4 tab-depot"><tbody id="depot-corps"></tbody></table></div>
+      <div class="actions ecran" style="margin-top:8px"><span></span><div class="d"><button class="btn fin danger" type="button" id="depot-vider">Tout retirer</button></div></div>
+      <input type="file" id="depot-remplacer" accept="application/pdf,.pdf,image/*" multiple hidden>
+    </div>
     <div class="carte" id="bloc-lot" hidden>
       <h2><span class="pastille"></span><span>Contrôle sur plusieurs mois</span></h2>
       <p class="aide">Chaque bulletin est contrôlé avec l'EP4 du mois précédent. Ouvrez un mois pour voir le détail et télécharger sa demande de régularisation.</p>

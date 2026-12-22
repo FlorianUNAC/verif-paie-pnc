@@ -67,7 +67,8 @@ Les tests tournent à chaque envoi sur GitHub (Actions). Les barèmes sont daté
 | Contrôle | Règle |
 |---|---|
 | Primes de vol | HC rémunérées × coefficient PV/HC, + nuit (0,5 × Cmt × heures de nuit × coef.), + vols de plus de 10 h (0,7 PV par unité de majoration), + forfait maladie (80 PV / 30 par jour) ; au moins le minimum garanti. |
-| SMMG | (1,127 en LC, 1 en MC × jours de présence + jours d'arrêt) × 85 PV ÷ 30 × valeur de la PV ; congés SGMM hors calcul. Comparé à la ligne « Complément salaire mensuel minimum garanti » (SMMG − primes de vol ou garantie mensuelle de rémunération − minimum garanti maladie). |
+| SMMG | (1,127 en LC, 1 en MC × jours de présence + jours d'arrêt) × 85 PV ÷ 30 × valeur de la PV ; présence = 30 − jours payés en SGMM (congés, accident du travail) − jours de maladie − absences non payées. Comparé à la ligne « Complément salaire mensuel minimum garanti » (SMMG − primes de vol ou garantie mensuelle de rémunération − minimum garanti maladie). |
+| Documents importés | Liste en étape 1 : retirer, remplacer ou ouvrir (EP4 → Activité, bulletin → Bulletin) chaque document ; le contrôle est recalculé. Un PDF qui regroupe plusieurs documents (bulletins, EP4, attestations ameli) est découpé automatiquement. |
 | Mois sans activité | Absence sur tout le mois d'après les observations du bulletin : pas d'EP4, contrôle sur le bulletin seul (garanties, IJ, fixe, cotisations). |
 | Coefficient | 1,08 (MC) / 1,07 (LC) jusqu'à l'activité de septembre 2026 ; 1,115 (MC) / 1,10 (LC) à partir de l'activité d'octobre 2026 (payée fin novembre). Détecte un bulletin calculé avec l'ancien coefficient. |
 | Minimum garanti | MC : (30es de présence + 30es de maladie) × 85 / 30 ; LC : (1,127 × 30es de présence + 30es de maladie) × 85 / 30. |

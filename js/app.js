@@ -420,6 +420,8 @@
     if (m.ymPaie) { pr.anneePaie = m.ymPaie.slice(0, 4); pr.moisPaie = m.ymPaie.slice(5); }
     // DFS : la mention imprimée en bas du bulletin fait foi (sauf choix saisi à la main)
     if (m.dfs && !det.dfsSaisi) { pr.dfs = m.dfs; det.dfs = "mention"; det.dfsMention = m.dfsMention || ""; const sel = $("#dfs"); if (sel) sel.value = m.dfs; }
+    // Bulletin sans mention alors que le choix venait de la mention d'un autre bulletin : le refus a pu être enregistré plus tard, choix remis à « inconnu »
+    else if (!m.dfs && !det.dfsSaisi && det.dfs === "mention" && (etat.bulletin.sources || []).length <= 1) { pr.dfs = ""; det.dfs = ""; det.dfsMention = ""; const sel = $("#dfs"); if (sel) sel.value = ""; }
     const fixe = etat.bulletin.lignes.find(l => l.type === "fixe");
     if (fixe) { const tx = P(fixe.taux); pr.tf = Math.abs(tx - 30) < 0.001 && P(fixe.nombre) ? fixe.nombre : fixe.montant; }
     const pv = etat.bulletin.lignes.find(l => l.type === "pv");
@@ -467,7 +469,11 @@
     const images = fichiers.filter(estImage), scans = [];
     const avance = (quoi, i, n, p) => { msg.innerHTML = `Lecture ${quoi} ${n > 1 ? `${i + 1}/${n} ` : ""}: reconnaissance du texte… ${Math.round((p || 0) * 100)} %`; };
     for (const f of fichiers.filter(f => !estImage(f))) {
-      try { const r = await window.ImportAF.lireDocument(f); if (r.type === "scan") scans.push(f); else lus.push({ f, r }); }
+      try {
+        const docs = await window.ImportAF.lireDocuments(f);
+        if (docs.length > 1) bilan.push(`<span style="color:var(--muet)">${esc(f.name)} : ${docs.length} documents regroupés dans le même PDF, lus séparément.</span>`);
+        for (const d of docs) { if (d.r.type === "scan") scans.push(f); else lus.push({ f: docs.length > 1 ? { name: `${f.name} (${d.pages})` } : f, r: d.r }); }
+      }
       catch (e) { bilan.push(`<span style="color:var(--ecart)">${esc(f.name)} : lecture impossible (${esc(e.message || e)}).</span>`); }
     }
     // Captures d'écran et PDF scannés : texte reconnu sur l'appareil, puis mêmes lecteurs que pour les PDF d'origine
@@ -489,6 +495,36 @@
       for (const f of scans) capture(await window.ImportImage.lireScanPDF(f, (i, n, p) => avance(`du PDF scanné ${f.name}, page`, i, n, p)));
       if (images.length) capture(await window.ImportImage.lireCaptures(images, (i, n, p) => avance("de la capture", i, n, p)));
     } catch (e) { bilan.push(`<span style="color:var(--ecart)">Reconnaissance du texte impossible (${esc(e.message || e)}).</span>`); }
+    return traiterDepot(ajouterAuDepot(lus), msg, bilan);
+  }
+
+  /* ---------- Documents importés (dépôt) : liste, suppression, remplacement ---------- */
+  // Chaque document lu est conservé tel quel ; l'état (profil détecté, EP4, bulletin, arrêts, lot) est recalculé à partir de la liste
+  const CLE_DEPOT = "verifpaie:depot";
+  let depot = (() => { try { return JSON.parse(localStorage.getItem(CLE_DEPOT) || "[]"); } catch (e) { return []; } })();
+  const sauverDepot = () => { try { localStorage.setItem(CLE_DEPOT, JSON.stringify(depot)); } catch (e) { /* stockage plein : liste gardée pour la session */ } };
+  const matDoc = r => String((r.meta && r.meta.matricule) || (r.entete && r.entete.matricule) || "").replace(/\D/g, "");
+  const moisDoc = r => r.type === "ep4" ? (r.entete && r.entete.ym) || "" : r.type === "bulletin" ? (r.meta && r.meta.ymPaie) || "" : r.type === "ij" ? ((r.ij || []).map(x => x.du).sort()[0] || (r.meta && r.meta.periode && r.meta.periode.du) || "").slice(0, 7) : "";
+  function empreinte(r) { const t = JSON.stringify(r); let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return r.type + ":" + moisDoc(r) + ":" + h; }
+  function ajouterAuDepot(lus) {
+    // Document d'un autre adhérent (autre matricule) : on repart d'un dépôt vide
+    const mats = new Set(depot.map(d => matDoc(d.r)).filter(Boolean)), nv = lus.map(x => matDoc(x.r)).filter(Boolean);
+    if (nv.length && mats.size && !nv.some(m => mats.has(m))) depot = [];
+    const vus = new Set(depot.map(d => d.id));
+    for (const { f, r } of lus) {
+      const id = empreinte(r);
+      if (vus.has(id)) continue;
+      vus.add(id); depot.push({ id, nom: f.name, type: r.type, mois: moisDoc(r), r });
+    }
+    sauverDepot();
+    return depot.map(d => ({ f: { name: d.nom }, r: d.r }));
+  }
+  function traiterDepot(lus, msg, bilan) {
+    // Repart d'un état vierge (hors saisies manuelles d'arrêts) et réapplique tous les documents du dépôt
+    etat.activite = { mode: etat.activite.mode === "ep4" ? "ep4" : etat.activite.mode, maladieLongue: false, rotations: etat.activite.rotations || [], ep4: null };
+    etat.bulletin = { lignes: [], totaux: {}, infos: {}, observations: [], meta: {}, sources: [] };
+    etat.arrets.liste = etat.arrets.liste.filter(a => a.source && a.source !== "bulletin" && !/relev/.test(a.source)); etat.arrets.ij = [];
+    lot = null; rendreLot();
     // Plusieurs mois dans le dépôt : contrôle mois par mois et tableau récapitulatif
     const moisB = new Set(lus.filter(x => x.r.type === "bulletin" && x.r.meta && x.r.meta.ymPaie).map(x => x.r.meta.ymPaie));
     const moisE = new Set(lus.filter(x => x.r.type === "ep4" && x.r.entete && x.r.entete.ym).map(x => x.r.entete.ym));
@@ -519,8 +555,53 @@
     initialiserValeurs();
     return { ep4: !!etat.activite.ep4, bulletin: etat.bulletin.lignes.length > 0 };
   }
+  function rendreDepot() {
+    const box = $("#docs-importes"); if (!box) return;
+    box.hidden = !depot.length;
+    if (!depot.length) return;
+    const ordre = { bulletin: 0, ep4: 1, ij: 2 };
+    const L = [...depot].sort((a, b) => (b.mois || "").localeCompare(a.mois || "") || (ordre[a.type] ?? 3) - (ordre[b.type] ?? 3));
+    const titre = d => d.type === "ep4" ? `EP4 ${deMois(nomMois(d.mois || "0000-01"))}` : d.type === "bulletin" ? `${d.r.meta && d.r.meta.complementaire ? "Bulletin complémentaire" : "Bulletin"} ${deMois(nomMois(d.mois || "0000-01"))}` : d.type === "ij" ? `Relevé d'IJ ${d.mois ? deMois(nomMois(d.mois)) : ""}` : "Document";
+    const detail = d => d.type === "bulletin" ? `${(d.r.lignes || []).length} lignes` : d.type === "ep4" ? `${VP.fmtPV(((d.r.totaux || {}).totalPV) || 0)} PV` : d.type === "ij" ? `${(d.r.ij || []).filter(x => x.journalier > 0).length} versement(s)` : "";
+    $("#depot-corps").innerHTML = L.map(d => `<tr><td><b>${esc(titre(d))}</b><small>${esc(d.nom)}${detail(d) ? " · " + esc(detail(d)) : ""}</small></td>
+      <td class="d">${d.type === "ep4" || d.type === "bulletin" ? `<button class="btn fin" type="button" data-doc-modifier="${esc(d.id)}">Modifier</button>` : ""}<button class="btn fin" type="button" data-doc-remplacer="${esc(d.id)}">Remplacer</button><button class="btn fin danger" type="button" data-doc-supprimer="${esc(d.id)}">Supprimer</button></td></tr>`).join("");
+    $("#depot-nb").textContent = `${depot.length} document${depot.length > 1 ? "s" : ""}`;
+  }
+  let aRemplacer = null;
+  function lierDepot() {
+    const box = $("#docs-importes"); if (!box) return;
+    box.addEventListener("click", async e => {
+      const sup = e.target.closest("[data-doc-supprimer]"), rem = e.target.closest("[data-doc-remplacer]"), mod = e.target.closest("[data-doc-modifier]");
+      if (e.target.closest("#depot-vider")) {
+        if (!confirm("Retirer tous les documents importés ? Le profil et le suivi sont conservés.")) return;
+        depot = []; sauverDepot(); traiterDepot([], $("#msg-auto"), []); $("#msg-auto").innerHTML = "Documents retirés."; return;
+      }
+      if (sup) {
+        const d = depot.find(x => x.id === sup.dataset.docSupprimer); if (!d) return;
+        depot = depot.filter(x => x !== d); sauverDepot();
+        const bilan = [`<span style="color:var(--muet)">${esc(d.nom)} retiré ; contrôle recalculé avec les documents restants.</span>`];
+        traiterDepot(depot.map(x => ({ f: { name: x.nom }, r: x.r })), $("#msg-auto"), bilan);
+        $("#msg-auto").innerHTML = bilan[0] + ($("#msg-auto").innerHTML ? "<br>" + $("#msg-auto").innerHTML.replace(bilan[0], "").replace(/^<br>/, "") : "");
+        return;
+      }
+      if (rem) { aRemplacer = rem.dataset.docRemplacer; $("#depot-remplacer").click(); return; }
+      if (mod) {
+        const d = depot.find(x => x.id === mod.dataset.docModifier); if (!d) return;
+        const ymP = d.type === "ep4" ? VP.ymAjoute(d.mois, 1) : d.mois;
+        if (lot) { const l = lot.lignes.find(x => x.ymP === ymP); if (l) { chargerMois(l.ep4, l.bulletins, l.ymP); initialiserValeurs(); } }
+        aller(d.type === "ep4" ? 2 : 3);
+      }
+    });
+    $("#depot-remplacer").addEventListener("change", async e => {
+      const fs = [...e.target.files]; e.target.value = "";
+      if (!fs.length || !aRemplacer) return;
+      depot = depot.filter(x => x.id !== aRemplacer); aRemplacer = null; sauverDepot();
+      await lireFichiers(fs, "#msg-auto");
+    });
+  }
 
   function majDocs() {
+    rendreDepot();
     const e = etat.activite.ep4, b = etat.bulletin, el = $("#docs-etat");
     const puce = (on, txt) => `<span class="doc ${on ? "ok" : ""}"><i>${on ? "✓" : "○"}</i>${txt}</span>`;
     if (el) el.innerHTML = puce(!!e, e ? `EP4 ${VP.ymLong(e.entete.ym || "")}` : "EP4") +
@@ -701,6 +782,7 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
       { libelle: "INDEMNITES REPAS", type: "ir", nombre: "6", taux: "21,40", montant: "128,40" }
     ], totaux: {}, infos: {}, observations: [], meta: {} };
     initialiserValeurs(); aller(4);
+    depot = []; sauverDepot();
     $("#msg-auto").innerHTML = $("#msg-import").innerHTML = `<span style="color:var(--framboise)">Exemple fictif chargé : bulletin de novembre 2026 où les PV d'octobre ont été calculées avec l'ancien coefficient.</span>`;
     majExemple();
   }
@@ -899,10 +981,13 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
       if (!o || !o.du || !o.au) continue;
       const lib = String(o.libelle || "").toUpperCase();
       if (/S\/?\s?CERTIF|SANS CERTIF/.test(lib)) { A.liste = A.liste.filter(a => !(a.source === "bulletin" && a.du >= o.du && a.au <= o.au)); continue; }
-      const type = /ACCIDENT|MALADIE PRO|\bA\.?T\.?\b/.test(lib) ? "at" : /^MAL\.? ?IMP|IMPUTABLE AU SERV/.test(lib) && !/NON IMP/.test(lib) ? "at" : /^MAL(ADIE)?\b/.test(lib) ? "maladie" : null;
-      if (!type || A.liste.some(a => a.du <= o.du && a.au >= o.au)) continue;
+      const type = /ACCIDENT|ACC\.? ?TRAV|MALADIE PRO|\bA\.?T\.?\b/.test(lib) ? "at" : /^MAL\.? ?IMP|IMPUTABLE AU SERV/.test(lib) && !/NON IMP/.test(lib) ? "at" : /^MAL(ADIE)?\b/.test(lib) ? "maladie" : null;
+      if (!type) continue;
+      // Les observations du bulletin priment sur les arrêts déduits d'un relevé d'IJ (dates de début estimées, nature incertaine)
+      A.liste = A.liste.filter(a => !(/relev/.test(a.source || "") && a.du <= o.au && a.au >= o.du));
+      if (A.liste.some(a => a.du <= o.du && a.au >= o.au && a.type === type)) continue;
       const ex = A.liste.find(a => a.source === "bulletin" && a.du === o.du);
-      if (ex) { if (o.au > ex.au) ex.au = o.au; continue; }
+      if (ex) { if (o.au > ex.au) ex.au = o.au; ex.type = type; continue; }   // même début : le bulletin le plus récent fixe la nature (arrêt requalifié en accident du travail)
       A.liste.push({ du: o.du, au: o.au, type, source: "bulletin" });
     }
     A.liste.sort((x, y) => x.du < y.du ? -1 : 1);
@@ -913,7 +998,7 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
     let nv = 0;
     for (const x of r.ij) if (!vus.has(cle(x))) { A.ij.push(x); vus.add(cle(x)); nv++; }
     A.ij.sort((x, y) => x.du < y.du ? -1 : 1);
-    for (const x of r.ij) {
+    for (const x of r.ij.filter(x => x.journalier > 0)) {
       const type = x.risque === "at" ? "at" : "maladie";
       if (A.liste.some(a => a.du <= x.du && a.au >= x.au)) continue;
       const proche = A.liste.find(a => a.type === type && a.du <= x.au && decale(a.au, 1) >= x.du);
@@ -1298,12 +1383,14 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
     etat.activite = { mode: "rapide", maladieLongue: false, rotations: [], ep4: null };
     etat.bulletin = { lignes: [], totaux: {}, infos: {}, observations: [], meta: {}, sources: [] };
     etat.arrets = { liste: [], ij: [], brut3: "" };
+    depot = []; sauverDepot();
     lot = null; derniere = null; rendreLot();
     ["#msg-import", "#msg-auto", "#msg-pdf", "#msg-lot"].forEach(k => { const el = $(k); if (el) el.innerHTML = ""; });
     initialiserValeurs(); majDocs(); majExemple(); aller(1);
   }
   $("#nouveau").addEventListener("click", () => {
     if (!confirm("Effacer l'activité et le bulletin saisis pour contrôler un autre mois ? Le profil est conservé.")) return;
+    depot = []; sauverDepot(); lot = null; rendreLot();
     etat.activite = { mode: etat.activite.mode, maladieLongue: false, rotations: [], ep4: null };
     etat.bulletin = { lignes: [], totaux: {}, infos: {}, observations: [], meta: {}, sources: [] };
     $("#msg-import").innerHTML = ""; $("#msg-auto").innerHTML = "";
@@ -1383,6 +1470,6 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
     });
   }
 
-  remplirSelects(); charger(); lierDelegues(); lierChamps(); lierRotations(); lierBulletin(); lierArrets(); lierRetour(); lierLot(); initialiserValeurs();
+  remplirSelects(); charger(); lierDelegues(); lierChamps(); lierRotations(); lierBulletin(); lierArrets(); lierRetour(); lierLot(); lierDepot(); initialiserValeurs();
   ouvrir($("#fen-test"));
 })();

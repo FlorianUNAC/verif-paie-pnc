@@ -8,8 +8,8 @@
   function classer(libelle, nbNombres) {
     const L = " " + sansAccent(libelle).replace(/[^A-Z0-9%]+/g, " ") + " ";
     const t = re => re.test(L);
-    if (t(/ PRESTATIONS? (SECURITE SOCIALE|S S|SS|SECU) /)) return "ij";
-    if (t(/ AJUSTEMENT NET /)) return "regul";
+    if (t(/ (AJUSTEMENT NET|AJUST ECART|AJUST NET|AJUST) /)) return "regul";
+    if (t(/ (PRESTATIONS?|PREST) (SECURITE SOCIALE|S S|SS|SECU|JOURN\w*) /)) return "ij";
     if (t(/ (CSG|CRDS|COTIS|CRPN|PREVOY|MUTUEL|COMPLEMENTAIRE SANTE|FRAIS DE SANTE|CHOMAGE|VIEILLESSE|AGIRC|ARRCO|URSSAF|SECURITE SOCIALE|ASSURANCE|PLAFONNE|DEPLAFONNE|TRANCHE|REDUCTION GENERALE|EXONERATION|FAMILLE )/)) return "cotisation";
     if (t(/ (PRELEVEMENT A LA SOURCE|IMPOT SUR LE REVENU|PAS) /)) return "pas";
     if (t(/ (IJSS|I J S S|IJ|I J|INDEMNITES? JOURNALIERES?|IND JOURNALIERES?) /)) return "ij";
@@ -26,7 +26,7 @@
     if (t(/ (CONGE|SGMM|CP |INDEMNITE CP)/)) return "conges";
     if (t(/ (MALADIE|IJSS|IJ |ARRET|SUBROG|CARENCE|MATERNITE|ACCIDENT)/)) return "maladie";
     if (t(/ (REPAS|IR |INDEMN\w* REPAS)/)) return "ir";
-    if (t(/ (IKV|IKS|TRANSPORT|NAVIGO|KILOMETR|MOBILITE|VOITURE)/)) return "transport";
+    if (t(/ (IKV|IKS|TRANSPORT|TRANSP|NAVIGO|KILOMETR|MOBILITE|VOITURE)/)) return "transport";
     if (t(/ (PUA|PFA|PRIME|NOEL|GRATIFICATION|INTERESSEMENT|PARTICIPATION|REPOS ADD)/)) return "prime";
     if (nbNombres >= 4) return "cotisation";
     return "autre";

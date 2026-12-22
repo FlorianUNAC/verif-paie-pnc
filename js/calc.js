@@ -237,7 +237,7 @@
     const ym = p.ymActivite;
     if (!ym) return null;
     const sansCertif = (p.observations || []).filter(o => o && o.du && o.au && /S\/?\s?CERTIF|SANS CERTIF/i.test(o.libelle || ""));
-    const arrets = (p.arrets || []).filter(a => a && a.du && a.au && a.au >= a.du && !(a.source === "bulletin" && sansCertif.some(o => a.du >= o.du && a.au <= o.au))).map(a => ({ ...a, type: a.type === "at" ? "at" : "maladie" })).sort((x, y) => x.du < y.du ? -1 : x.du > y.du ? 1 : 0);
+    const arrets = (p.arrets || []).filter(a => a && a.du && a.au && a.au >= a.du && !(a.source === "bulletin" && sansCertif.some(o => a.du >= o.du && a.au <= o.au))).map(a => ({ ...a, type: a.type === "at" ? "at" : "maladie" })).sort((x, y) => x.du < y.du ? -1 : x.du > y.du ? 1 : (x.type === "at" ? -1 : 0) - (y.type === "at" ? -1 : 0));
     const ij = (p.ij || []).filter(x => x && x.du && x.au && x.journalier > 0);
     if (!arrets.length && !ij.length) return null;
     const debM = numJ(ym + "-01"), finM = numJ(ymAjoute(ym, 1) + "-01") - 1, debAn = numJ(ym.slice(0, 4) + "-01-01");
@@ -300,7 +300,7 @@
     const joursObs = re => obs.filter(o => re.test(String(o.libelle || "").toUpperCase())).reduce((s, o) => s + joursDansMois(o.du, o.au, p.ymActivite), 0);
     const jSansCertif = joursObs(/MAL\.?\s?S\/?\s?CERTIF|SANS CERTIF/);
     if (!jMaladie && ep4) jMaladie = joursObs(/^MAL(ADIE)?\b(?!\.?\s?S\/?\s?CERTIF)/);
-    if (!jMaladie && AR) jMaladie = AR.parType.maladie;
+    if (!jMaladie0 && AR) jMaladie = AR.parType.maladie;   // arrêts de tous les bulletins et relevés importés (un arrêt requalifié en accident du travail ne compte plus en maladie)
     jMaladie = Math.min(30, jMaladie);   // en trentièmes : un mois entier d'arrêt compte pour 30, quel que soit le nombre de jours du mois
 
     let hcVolR, hcVolD, hcSolR, hcSolD, pvNuit, pvNuitAncien, unites10, hNuit, rotations = [], recalcul = null, kEP4 = null;
@@ -373,7 +373,7 @@
       pvHC, pvNuit, pv10, unites10, pvMaladie, pvActivite, pvActiviteAncien, regimeAutre, coefAutre, pvActiviteAutre,
       arrets: AR, jMaladie, jAT,
       presence, nb30EP4: ep4 ? ((ep4.totaux || {}).nb30 ?? null) : null, mg, pvDues, pvDuesAncien, garantieAppliquee,
-      seuilBase, seuil, joursAbattement, hs, hsMontantEstime, hsTaux, jSansCertif,
+      seuilBase, seuil, joursAbattement, hs, hsMontantEstime, hsTaux, jSansCertif, jSansSolde,
       tf, pvei, tfAttendu, joursNonPayes, primeFonction, primeFonctionRef, primeCCdeclenche,
       joursSGMM, sgmmJour, jMaladie, jConges
     };
@@ -429,11 +429,15 @@
     const moisCode = l => { const m = String(l.code || "").match(/(\d{4})(\d\d)/); return m ? `${m[1]}-${m[2]}` : null; };
     const duMois = l => { const c = moisCode(l); return !c || c === p.ymActivite; };
     const lpv = deType("pv"), lgar = deType("garantie").filter(duMois);
+    const avanceF = L.some(l => /AVANCE FORFAIT/i.test(l.libelle));
+    const deMoisL = ym => { const t = ymLong(ym); return (/^[aeiouyàâéèêîôûh]/i.test(t) ? "d'" : "de ") + t; };
     // Salaire mensuel minimum garanti (SMMG) : 85 PV par mois, proratisé par trentièmes.
     // Jours de présence × 1,127 en long-courrier (× 1 en moyen-courrier) + jours d'arrêt × 1 ; les congés (jours SGMM) n'entrent pas dans le calcul.
     const jSGMMbul = L.filter(l => /SGMM/i.test(l.libelle) && duMois(l)).reduce((x, l) => x + (val(l, "nombre") || 0), 0);
     const jMal = A.jMaladie || 0, jATm = A.jAT || 0, kMG = A.regime === "LC" ? REGLES.mgCoefLC : 1;
-    const presMG = A.nb30EP4 !== null && A.nb30EP4 !== undefined ? A.presence : Math.max(0, Math.min(A.presence, 30 - jSGMMbul - jMal - jATm));
+    // Trentièmes de présence retenus par Air France : 30 − jours payés en SGMM (congés, accident du travail) − jours de maladie − absences non payées.
+    // Sans ligne SGMM ni arrêt, ce sont les trentièmes de l'EP4 (« Nb 30ème »).
+    const presMG = jSGMMbul || jMal ? Math.max(0, 30 - jSGMMbul - jMal - (jSGMMbul ? 0 : jATm) - (A.jSansCertif || 0) - (A.jSansSolde || 0)) : A.presence;
     const mgPVm = (kMG * presMG + jMal) * REGLES.mgPV / 30;
     A.mg = mgPVm; A.presenceMG = presMG; A.pvDues = Math.max(A.pvActivite, mgPVm);
     if (A.pvei > 0 && (A.hcR > 0 || A.mg > 0)) {
@@ -449,7 +453,7 @@
       ].filter(Boolean).join(" · ");
       if (!lpv.length && A.hcR <= 0) {
         // Mois sans heure créditée (arrêt, congés) : seules les garanties s'appliquent, contrôlées ci-dessous
-        if (A.jMaladie && !lgar.some(l => /MALADIE/i.test(l.libelle))) add({ id: "pv", groupe: "Primes de vol", statut: "verif", titre: "Aucun minimum garanti maladie sur le bulletin",
+        if (A.jMaladie && !avanceF && !lgar.some(l => /MALADIE|80 ?PV/i.test(l.libelle))) add({ id: "pv", groupe: "Primes de vol", statut: "verif", titre: "Aucun minimum garanti maladie sur le bulletin",
           detail: `Pendant l'arrêt : ${REGLES.pvMaladieMois} PV par mois au prorata des jours, soit ${fmtPV(REGLES.pvMaladieMois * A.jMaladie / 30)} PV (${fmtE(REGLES.pvMaladieMois * A.jMaladie / 30 * A.pvei)}) pour ${A.jMaladie} jours. Ils peuvent être payés sur un prochain bulletin.` });
       } else if (!lpv.length) {
         add({ id: "pv", groupe: "Primes de vol", statut: "verif", titre: "Aucune ligne de primes de vol sur le bulletin", detail: `Attendu : ${fmtPV(A.pvActivite)} PV d'activité (${fmtE(A.pvActivite * A.pvei)}).` });
@@ -474,9 +478,9 @@
       const mgE = mgPVm * A.pvei;
       const calcMG = `(${kMG !== 1 ? `${String(kMG).replace(".", ",")} × ` : ""}${presMG} j de présence${jMal ? ` + ${jMal} j d'arrêt` : ""}) × ${REGLES.mgPV} PV ÷ 30 = ${fmtPV(mgPVm)} PV × ${fmtE(A.pvei)} = ${fmtE(mgE)}` +
         (jSGMMbul ? ` (${fmtN(jSGMMbul)} j de congés payés en SGMM, hors calcul)` : "");
-      const lSMMG = lgar.filter(l => /SALAIRE MENSUEL|SAL\.? ?MINI|SMMG|MINI(MUM)?\.? ?GARA/i.test(l.libelle) && !/MALADIE/i.test(l.libelle));
+      const lSMMG = lgar.filter(l => /SALAIRE MENSUEL|SAL\.? ?MINI|SMMG|MINI(MUM)?\.? ?GARA/i.test(l.libelle) && !/MALADIE|80 ?PV/i.test(l.libelle));
       const lGMR = lgar.filter(l => /GARANTIE MENSUELLE/i.test(l.libelle));
-      const lMal = lgar.filter(l => /MALADIE/i.test(l.libelle));
+      const lMal = lgar.filter(l => /MALADIE|80 ?PV/i.test(l.libelle));
       const malE = somme(lMal, "montant");
       // Minimum garanti maladie : 80 PV par mois, au prorata des jours d'arrêt
       if (lMal.length) {
@@ -508,6 +512,10 @@
             `Déjà versé selon le calcul : primes de vol ${lGMR.length ? "garanties" : "payées"} ${fmtE(pvGaranties)}${malE ? ` + minimum garanti maladie ${fmtE(malE)}` : ""} = ${fmtE(valeur)}.` +
             (baseAF > mgE + 1 ? " Air France retient un SMMG supérieur au calcul : rien à réclamer." : "") +
             (diff > 1 ? " Demandez à la gestion PNC le nombre de trentièmes de présence et d'arrêt retenus." : "") });
+      } else if (avanceF && !lpv.length && !lgar.length) {
+        const la = L.filter(l => /AVANCE FORFAIT/i.test(l.libelle));
+        add({ id: "mg", groupe: "Primes de vol", statut: "info", impact: 0, titre: `Primes de vol ${deMoisL(p.ymActivite)} versées en avance forfaitaire`,
+          detail: `Bulletin : ${la.map(l => `${l.libelle} ${fmtE(val(l, "montant") || 0)}${val(l, "nombre") ? ` (base ${fmtE(val(l, "nombre"))})` : ""}`).join(" · ")}. L'activité du mois n'a pas encore été décomptée : primes de vol, minimum garanti maladie et SMMG seront régularisés (SMMG attendu : ${calcMG}) sur un prochain bulletin, à contrôler à sa réception.` });
       } else if (valeur + 0.5 < mgE) {
         add({ id: "mg", groupe: "Primes de vol", statut: "ecart", impact: eur(mgE - valeur), titre: `SMMG non appliqué : il manque ${fmtE(mgE - valeur)}`, attendu: fmtE(mgE), paye: fmtE(valeur),
           detail: `SMMG : ${calcMG}. Versé : primes de vol ${fmtE(pvGaranties)}${malE ? ` + minimum garanti maladie ${fmtE(malE)}` : ""} = ${fmtE(valeur)}. Aucune ligne « Complément salaire mensuel minimum garanti » sur le bulletin.` });
@@ -820,18 +828,22 @@
     }
 
     /* 6. Congés (SGMM) */
-    const lc = deType("conges"), nbC = somme(lc, "nombre");
+    const lc = deType("conges").filter(duMois), nbC = somme(lc, "nombre");
     const obsConges = (d.observations || []).filter(o => /CONGE/.test(sansAcc(o.libelle)) && !/SYNDIC|FORMATION/.test(sansAcc(o.libelle)));
     const joursObs = p.ymActivite ? obsConges.reduce((s, o) => s + joursDansMois(o.du, o.au, p.ymActivite), 0) : 0;
-    const joursC = joursObs || A.joursSGMM;
+    // Les jours d'accident du travail sont aussi payés en SGMM
+    const jATc = A.arrets ? A.arrets.parType.at : (A.jAT || 0);
+    const joursC = joursObs ? joursObs + jATc : A.joursSGMM;
     if (joursC > 0) {
-      const det = `${joursC} jour(s) de congés` + (joursObs ? ` (observations du bulletin : ${obsConges.map(o => `${o.du.slice(8)}/${o.du.slice(5, 7)} au ${o.au.slice(8)}/${o.au.slice(5, 7)}`).join(", ")})` : "") +
+      const det = `${joursObs || joursC} jour(s) de congés` + (joursObs ? ` (observations du bulletin : ${obsConges.map(o => `${o.du.slice(8)}/${o.du.slice(5, 7)} au ${o.au.slice(8)}/${o.au.slice(5, 7)}`).join(", ")})` : "") +
+        (joursObs && jATc ? ` + ${jATc} jour(s) d'accident du travail` : "") +
         ` indemnisé(s) au 1/30e du salaire global mensuel moyen` + (lc.length ? ` · bulletin : ${nbC ? fmtH(nbC) + " j, " : ""}${fmtE(somme(lc, "montant"))}` : "");
-      const ok = lc.length && (!nbC || Math.abs(nbC - joursC) < 0.01);
-      add({ id: "conges", groupe: "Absences", statut: ok ? "ok" : "verif", attendu: `${joursC} j`, paye: lc.length ? `${fmtH(nbC)} j` : "aucune ligne",
-        titre: lc.length ? (ok ? `Congés : ${joursC} jour(s) indemnisé(s)` : `Congés : ${fmtH(nbC)} jour(s) payé(s) pour ${joursC}`) : "Aucune ligne de congés sur le bulletin", detail: det });
+      const d1 = Math.abs(nbC - joursC), ok = lc.length && (!nbC || d1 < 0.01), proche = lc.length && jATc && d1 <= 1.01;
+      add({ id: "conges", groupe: "Absences", statut: ok ? "ok" : proche ? "info" : "verif", attendu: `${joursC} j`, paye: lc.length ? `${fmtH(nbC)} j` : "aucune ligne",
+        titre: lc.length ? (ok ? `SGMM : ${joursC} jour(s) indemnisé(s)` : `SGMM : ${fmtH(nbC)} jour(s) payé(s) pour ${joursC}`) : "Aucune ligne de congés sur le bulletin",
+        detail: det + (proche && !ok ? " Écart d'un jour : le jour de l'accident est souvent payé à part (salaire du jour) ; à confirmer avec la gestion PNC si besoin." : "") });
     }
-    if (A.jMaladie > 0 && !res.some(r => r.id === "mgmal")) add({ id: "maladie", groupe: "Absences", statut: "verif", titre: `${A.jMaladie} jour(s) de maladie : maintien à contrôler`,
+    if (A.jMaladie > 0 && !res.some(r => r.id === "mgmal") && !L.some(l => /AVANCE FORFAIT/i.test(l.libelle))) add({ id: "maladie", groupe: "Absences", statut: "verif", titre: `${A.jMaladie} jour(s) de maladie : maintien à contrôler`,
       detail: `Dans la limite de 180 jours : traitement fixe maintenu + forfait de 80 PV par mois au prorata (${fmtPV(REGLES.pvMaladieMois * A.jMaladie / 30)} PV). Les IJSS et la carence apparaissent sur des lignes séparées.` });
 
     /* 7. Totaux */
@@ -861,11 +873,14 @@
     if (isFinite(brutT) && brutT > 0 && isFinite(brutSS) && brutSS > 0) {
       const gains = L.filter(l => !["cotisation", "pas", "surnet"].includes(l.type));
       const ns = gains.filter(l => nonSoumis(l.libelle)).reduce((x, l) => x + (val(l, "montant") || 0), 0);
-      soumis = brutT - ns; abatt = soumis - brutSS;
+      // Refus de la DFS : les frais professionnels réels non exonérés (« FRAIS PROFESSIONNELS A DEDUIRE - REFUS DFS », « FRAIS PRO A DEDUIR ») sortent aussi de la base
+      const autresI = ((docs && docs.infos) || {}).autres || [];
+      const fraisReels = -autresI.filter(a => /FRAIS PRO\w*\.? ?(A|À) DEDUI|REFUS DFS/i.test(a.libelle || "") && (a.valeur || 0) < 0).reduce((x, a) => x + a.valeur, 0);
+      soumis = brutT - ns - fraisReels; abatt = soumis - brutSS;
       const tx = tauxDFS(p.ymPaie), attendu = tx ? soumis * tx / 100 : 0, tol = Math.max(15, soumis * 0.005);
       const pleine = tx && Math.abs(abatt - attendu) <= tol, aucune = Math.abs(abatt) <= tol, partielle = tx && !pleine && !aucune && abatt > 0 && abatt < attendu;
       const ytd = parseNombre(t.brutSSAnnuel), plafondImpossible = tx && isFinite(ytd) && ytd + REGLES.dfs.plafond < REGLES.dfs.plafond * 100 / tx;
-      const choix = p.dfs || "", base = `Salaire soumis ${fmtE(soumis)} (brut ${fmtE(brutT)} − frais exonérés ${fmtE(ns)}) ; base des cotisations (brut Sécurité sociale) : ${fmtE(brutSS)}`;
+      const choix = p.dfs || (fraisReels > 0 ? "refusee" : ""), base = `Salaire soumis ${fmtE(soumis)} (brut ${fmtE(brutT)} − frais exonérés ${fmtE(ns)}${fraisReels ? ` − frais professionnels réels déduits ${fmtE(fraisReels)}` : ""}) ; base des cotisations (brut Sécurité sociale) : ${fmtE(brutSS)}`;
       const retraite = " Refuser la DFS augmente les cotisations, mais aussi le salaire retenu pour la retraite du régime général.";
       let statut = "ok", titre, detail;
       if (pleine) {

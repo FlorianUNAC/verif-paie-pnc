@@ -357,22 +357,28 @@
     const iso = d => { const m = String(d).match(/(\d\d)\/(\d\d)\/(\d{4})/); return m ? `${m[3]}-${m[2]}-${m[1]}` : null; };
     const num = x => { const t = String(x).replace(/[\s  €]/g, ""); return /^-?\d+(,\d+)?$/.test(t) ? Number(t.replace(",", ".")) : null; };
     const dernierNombre = l => { for (let i = l.c.length - 1; i >= 0; i--) { const x = num(l.c[i].s); if (x !== null) return x; } const m = l.texte.match(/(-?\d[\d\s]*,\d\d)\s*€?\s*\)?\s*$/); return m ? num(m[1]) : null; };
-    let risque = "maladie", ref = "", paiement = null, der = null;
+    let risque = "maladie", ref = "", paiement = null, der = null, horsSalarie = false;
     const RISQUES = /^(maladie professionnelle|maladie|accident du travail|accident de trajet|maternit[ée]|paternit[ée]|temps partiel th[ée]rapeutique)\b/i;
     for (const items of pages) {
       for (const l of enLignes(cellules(items))) {
         const t = l.texte.trim();
         let m;
+        // Arrêts liés à une activité de travailleur indépendant : hors Air France, ignorés
+        if (/activit[ée] travailleur ind[ée]pendant\s*:/i.test(t)) { horsSalarie = true; continue; }
+        if (/activit[ée] salari[ée]e\s*:/i.test(t)) { horsSalarie = false; continue; }
+        if (horsSalarie) continue;
         if ((m = t.match(/paiement du (\d\d\/\d\d\/\d{4})/i))) paiement = iso(m[1]);
         if (/aucune indemnit[ée] journali[èe]re n'est vers[ée]e/i.test(t)) res.vide = true;
         if ((m = t.match(/p[ée]riode du (\d\d\/\d\d\/\d{4}) au (\d\d\/\d\d\/\d{4})/i)) && !res.meta.periode) res.meta.periode = { du: iso(m[1]), au: iso(m[2]) };
         if (/CPAM|CAISSE PRIMAIRE|ASSURANCE MALADIE DE/i.test(t) && !res.meta.caisse) { const c = l.c.find(x => /CPAM|CAISSE|ASSURANCE MALADIE/i.test(x.s)); if (c) res.meta.caisse = c.s; }
-        if (t.length < 45 && (m = t.match(RISQUES))) { risque = /accident|professionnelle/i.test(m[1]) ? "at" : /maternit|paternit/i.test(m[1]) ? "maternite" : /th[ée]rapeutique/i.test(m[1]) ? "mtt" : "maladie"; continue; }
+        if (t.replace(/\s+\d{9,}\s*$/, "").length < 45 && (m = t.match(RISQUES))) {
+          // le SIRET de l'employeur peut suivre sur la même ligne
+          risque = /accident|professionnelle/i.test(m[1]) ? "at" : /maternit|paternit/i.test(m[1]) ? "maternite" : /th[ée]rapeutique/i.test(m[1]) ? "mtt" : "maladie"; continue; }
         if ((m = t.match(/^r[ée]f\.?\s+(.+)$/i))) { ref = m[1].replace(/\s+/g, " "); continue; }
         if ((m = t.match(/^le (\d\d\/\d\d\/\d{4})\s*:\s*(-?[\d\s]+,\d\d)\s*euro/i))) { const dp = iso(m[1]); res.ij.forEach(x => { if (!x.paiement) x.paiement = dp; }); continue; }
         // Attestation de paiement : « Maladie du 01/06/2026 au 24/06/2026 : 24 jours à 41,95 euros, soit 1 006,80 euros. »
         if ((m = t.match(/(maladie professionnelle|maladie|accident du travail|accident de trajet|maternit[ée]|paternit[ée]|temps partiel th[ée]rapeutique)?\s*du (\d\d\/\d\d\/\d{4}) au (\d\d\/\d\d\/\d{4})\s*:\s*(\d+)\s*jours?\s*[àa]\s*(\d[\d\s]*,\d+)\s*euros?,?\s*soit\s*(-?\d[\d\s]*,\d\d)\s*euros?/i))) {
-          const rq = m[1] ? (/accident|professionnelle/i.test(m[1]) ? "at" : /maternit|paternit/i.test(m[1]) ? "maternite" : /th[ée]rapeutique/i.test(m[1]) ? "mtt" : "maladie") : risque;
+          const rq = /accident du travail|accident de trajet|maladie professionnelle/i.test(t) ? "at" : m[1] ? (/accident|professionnelle/i.test(m[1]) ? "at" : /maternit|paternit/i.test(m[1]) ? "maternite" : /th[ée]rapeutique/i.test(m[1]) ? "mtt" : "maladie") : risque;
           der = { du: iso(m[2]), au: iso(m[3]), jours: +m[4], journalier: num(m[5]), brut: num(m[6]), csg: null, crds: null, pas: null, risque: rq, nature: m[1] || "", ref, paiement };
           res.ij.push(der); continue;
         }
@@ -409,20 +415,41 @@
   }
 
   function detecter(pages) {
-    const t = pages.map(items => items.map(i => i.str).join(" ")).join(" ");
+    // Texte des pages, avec et sans espaces entre fragments (certains PDF découpent les mots : « É » « l » « é » « ments »)
+    const t = pages.map(items => items.map(i => i.str).join(" ")).join(" ") + " " + pages.map(items => items.map(i => i.str).join("")).join(" ");
     if (/FEUILLE (HORAIRE|DE DECOMPTE) D'ACTIVITE|CARNET DE VOL - EP5|NAVIGANT EP4/.test(t)) return "ep4";
     if (/BULLETIN DE PAIE/i.test(t) && /[ÉE]l[ée]ments de revenu brut/i.test(t)) return "bulletin-af";
     if (/indemnit[ée]s journali[èe]res/i.test(t) && /(Assurance Maladie|ameli|CPAM|Caisse Primaire)/i.test(t) && !/BULLETIN DE PAIE/.test(t)) return "ij";
     return "autre";
   }
 
+  // Fragments d'un même mot écrits bout à bout (« É » « l » « é » « ments ») : recollés en un seul élément
+  function recoller(items) {
+    const out = [];
+    for (const it of items) {
+      const p = out[out.length - 1];
+      if (p && it.str && p.str && p.str.trim() && it.str.trim() && p.transform && it.transform && Math.abs(p.transform[5] - it.transform[5]) < 0.5 &&
+          Math.abs(p.transform[0] - it.transform[0]) < 0.01 && Math.abs(p.transform[4] + (p.width || 0) - it.transform[4]) < 0.6) {
+        out[out.length - 1] = { ...p, str: p.str + it.str, width: (p.width || 0) + (it.width || 0) };
+      } else if (it.str && /^\d{3}(,\d+)?$/.test(it.str.trim()) && it.transform) {
+        // Milliers séparés en deux éléments (« -1 » « 035,32 ») : nombre recollé
+        let k = out.length - 1; if (k >= 0 && out[k].str !== undefined && !out[k].str.trim()) k--;
+        const q = out[k];
+        if (q && q.transform && /^-?\d{1,3}$/.test((q.str || "").trim()) && Math.abs(q.transform[5] - it.transform[5]) < 0.5 && it.transform[4] - (q.transform[4] + (q.width || 0)) < 4.5 && it.transform[4] > q.transform[4]) {
+          out.splice(k, out.length - k, { ...q, str: q.str.trim() + " " + it.str.trim(), width: it.transform[4] + (it.width || 0) - q.transform[4] });
+        } else out.push(it);
+      } else out.push(it);
+    }
+    return out;
+  }
   async function pagesPDF(fichier) {
     const lib = root.pdfjsLib;
     if (!lib) throw new Error("Lecteur PDF indisponible");
     lib.GlobalWorkerOptions.workerSrc = "vendor/pdf.worker.min.js";
     const doc = await lib.getDocument({ data: await fichier.arrayBuffer(), isEvalSupported: false }).promise;
     const pages = [];
-    for (let i = 1; i <= doc.numPages; i++) pages.push((await (await doc.getPage(i)).getTextContent()).items);
+    // Texte normalisé (NFC) : certains PDF regroupés codent les accents en caractères combinants (« E´le´ments »)
+    for (let i = 1; i <= doc.numPages; i++) pages.push(recoller((await (await doc.getPage(i)).getTextContent()).items.map(it => (it.str && it.str.normalize ? { ...it, str: it.str.normalize("NFC") } : it))));
     return pages;
   }
 
@@ -438,6 +465,42 @@
     return { type: "bulletin", format: "autre", lignes: g.lignes, totaux: g.totaux, infos: {}, observations: [], meta: {} };
   }
 
-  const API = { lireDocument, lireEP4, lireBulletinAF, lireReleveIJ, detecter, cellules, enLignes, nbEN, nbFR };
+  /* PDF regroupant plusieurs documents (bulletins, EP4, attestations IJ à la suite) : découpage page par page */
+  function clePage(items) {
+    const t = items.map(i => i.str).join(" ");
+    let m;
+    if (/FEUILLE (HORAIRE|DE DECOMPTE) D'ACTIVITE|NAVIGANT EP4|CARNET DE VOL - EP5|DECOMPTE DES NUITEES|ATTESTATION DELIVREE AUX PERSONNELS NAVIGANTS/.test(t))
+      return { type: "ep4", cle: (m = t.match(/<(\d{6})\d{8,}>/)) ? m[1] : (t.match(/(JANVIER|FEVRIER|FÉVRIER|MARS|AVRIL|MAI|JUIN|JUILLET|AOUT|AOÛT|SEPTEMBRE|OCTOBRE|NOVEMBRE|DECEMBRE|DÉCEMBRE) (\d{4})/) || [""]).join("") };
+    if (/BULLETIN DE PAIE/.test(t) && (m = t.match(/PERIODE DU [\d/]+ AU [\d/]+/))) return { type: "bulletin", cle: m[0] + ((t.match(/PAYE LE : [\d/]+/) || [""])[0]) + (/COMPLEMENTAIRE/.test(t) ? "C" : "") };
+    if (/indemnit[ée]s journali[èe]res/i.test(t) && /(Assurance Maladie|ameli|CPAM|Caisse Primaire)/i.test(t) && (m = t.match(/P[ée]riode du [\d/]+ au [\d/]+/i))) return { type: "ij", cle: m[0] };
+    return { type: "suite", cle: "" };
+  }
+  function decouper(pages) {
+    const groupes = [];
+    pages.forEach((items, i) => {
+      const k = clePage(items), der = groupes[groupes.length - 1];
+      if (der && (k.type === "suite" || (k.type === der.type && k.cle === der.cle))) { der.pages.push(items); der.fin = i + 1; }
+      else groupes.push({ type: k.type, cle: k.cle, pages: [items], debut: i + 1, fin: i + 1 });
+    });
+    return groupes;
+  }
+  function lirePages(pages) {
+    const genre = detecter(pages);
+    if (genre === "ep4") return lireEP4(pages);
+    if (genre === "bulletin-af") return lireBulletinAF(pages);
+    if (genre === "ij") return lireReleveIJ(pages);
+    const g = root.ImportPDF ? root.ImportPDF.analyser(pages) : { lignes: [], totaux: {} };
+    return { type: "bulletin", format: "autre", lignes: g.lignes, totaux: g.totaux, infos: {}, observations: [], meta: {} };
+  }
+  /* Lit un PDF qui peut contenir plusieurs documents : renvoie une liste [{ r, pages: "3-4" }] */
+  async function lireDocuments(fichier) {
+    const pages = await pagesPDF(fichier);
+    if (pages.reduce((s, p) => s + p.length, 0) < 5) return [{ r: { type: "scan" }, pages: "" }];
+    const groupes = decouper(pages).filter(g => g.type !== "suite");
+    if (groupes.length <= 1) return [{ r: lirePages(pages), pages: "" }];
+    return groupes.map(g => ({ r: lirePages(g.pages), pages: g.debut === g.fin ? `p. ${g.debut}` : `p. ${g.debut}-${g.fin}` }));
+  }
+
+  const API = { lireDocument, lireDocuments, decouper, lireEP4, lireBulletinAF, lireReleveIJ, detecter, cellules, enLignes, nbEN, nbFR };
   if (typeof module !== "undefined" && module.exports) module.exports = API; else root.ImportAF = API;
 })(typeof window !== "undefined" ? window : globalThis);

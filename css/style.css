@@ -405,3 +405,12 @@ footer a{color:var(--framboise)}
 .puce.a-confirmer{background:#fff6cc;color:#7a5a00}
 .puce.a-confirmer i{color:#7a5a00}
 .seg.a-confirmer{box-shadow:0 0 0 2px #f2c94c}
+
+/* Documents importés */
+.entete-depot{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.tab-depot td{vertical-align:middle}
+.tab-depot td small{display:block;color:var(--muet);font-size:12px;margin-top:2px;word-break:break-word}
+.tab-depot td.d{text-align:right;white-space:nowrap}
+.tab-depot td.d .btn{margin-left:6px}
+.btn.danger{color:var(--ecart);border-color:currentColor}
+@media (max-width:640px){.tab-depot td.d{white-space:normal}.tab-depot td.d .btn{margin:4px 0 0 6px}}
