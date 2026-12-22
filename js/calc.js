@@ -711,7 +711,7 @@
           titre: `Indemnité kilométrique sol et délégation : ${fmtN(km)} km retrouvés`, detail });
         else if (diff < 0) add({ id: "kmsol", groupe: D, statut: incertain ? "verif" : "ecart", impact: incertain ? 0 : eur(-diff * tx), attendu: `${fmtN(attKm)} km`, paye: `${fmtN(km)} km`,
           titre: `Indemnité kilométrique sol et délégation : ${fmtN(-diff)} km non payés`, detail });
-        else add({ id: "kmsol", groupe: D, statut: "verif", impact: 0, attendu: `${fmtN(attKm)} km`, paye: `${fmtN(km)} km`,
+        else add({ id: "kmsol", groupe: D, statut: "info", impact: 0, attendu: `${fmtN(attKm)} km`, paye: `${fmtN(km)} km`,   // en faveur de l'adhérent : rien à demander
           titre: `Indemnité kilométrique sol et délégation : ${fmtN(diff)} km payés en plus de l'EP4 (en votre faveur)`,
           detail: detail + " Écart en votre faveur : il peut correspondre à un trajet non détaillé sur l'EP4 (réunion, demi-journée)." });
       }
@@ -868,7 +868,17 @@
 
     /* 7 bis. Assiette des cotisations, DFS et montant des cotisations */
     const GC = "Cotisations et DFS", cots = (docs && docs.cotisations) || [];
-    const brutT = parseNombre(t.brut), brutSS = parseNombre(t.brutSS);
+    const brutT = parseNombre(t.brut);
+    let brutSS = parseNombre(t.brutSS);
+    // Totaux mensuels qui englobent un autre bulletin du mois (complémentaire non importé) : les bases des cotisations Urssaf, toutes identiques, font foi
+    const basesU = [...new Set(cots.filter(c => !c.code && c.base !== null && /Maladie|ACCIDENT DU TRAVAIL|d[ée]plafonn|FAMILLE|Ch[ôo]mage/i.test(c.libelle) && !/Compl[ée]mentaire|CRPN|Pr[ée]voyance|Suppl[ée]mentaire/i.test(c.libelle)).map(c => arr(c.base)))];
+    const complManquant = basesU.length === 1 && isFinite(brutSS) && Math.abs(basesU[0] - brutSS) > 1 && !(d.meta && d.meta.complementaire);
+    if (complManquant) {
+      add({ id: "complementaire", groupe: "Totaux", statut: "info", impact: 0, attendu: fmtE(basesU[0]), paye: fmtE(brutSS),
+        titre: "Un bulletin complémentaire de ce mois semble manquer",
+        detail: `Les totaux mensuels du bulletin (brut Sécurité sociale ${fmtE(brutSS)}${isFinite(parseNombre(t.netImposable)) ? `, net imposable ${fmtE(parseNombre(t.netImposable))}` : ""}) dépassent ceux de ses propres lignes (base des cotisations ${fmtE(basesU[0])}) : Air France a émis un autre bulletin pour ce mois. Importez-le pour contrôler le mois en entier ; en attendant, les cotisations sont vérifiées sur les lignes de ce bulletin.` });
+      brutSS = basesU[0];
+    }
     let soumis = NaN, abatt = NaN;
     if (isFinite(brutT) && brutT > 0 && isFinite(brutSS) && brutSS > 0) {
       const gains = L.filter(l => !["cotisation", "pas", "surnet"].includes(l.type));
@@ -956,7 +966,7 @@
           detail: `Base ${fmtE(pasB)} × taux ${fmtN(pasT)} % = ${fmtE(att)}${mention ? ` · taux ${mention}` : ""}.` +
             (ok ? "" : " Un prélèvement erroné n'est pas une perte définitive (il est régularisé avec l'impôt de l'année), mais il modifie le net payé du mois.") });
       }
-      if (isFinite(pasB) && isFinite(netImp) && netImp > 0) {
+      if (isFinite(pasB) && isFinite(netImp) && netImp > 0 && !complManquant) {
         const ok = Math.abs(pasB - netImp) <= 0.05;
         add({ id: "pasbase", groupe: GP, statut: ok ? "ok" : "verif", impact: 0, attendu: fmtE(netImp), paye: fmtE(pasB),
           titre: ok ? `Base du prélèvement = net imposable du mois (${fmtE(netImp)})` : `Base du prélèvement (${fmtE(pasB)}) différente du net imposable (${fmtE(netImp)})`,
@@ -1017,6 +1027,11 @@
     if (enDefaveur > 0 && isFinite(baseCot) && baseCot > 0 && isFinite(cotT) && cotT < baseCot) {
       const tauxCotis = cotT / baseCot, partImposable = isFinite(netImp) && netImp > 0 ? Math.min(1, netImp / baseCot) : 1 - tauxCotis, tx = isFinite(pasT) ? pasT / 100 : 0;
       net = { montant: arr(enDefaveur * (1 - tauxCotis - partImposable * tx)), tauxCotis: arr(tauxCotis * 100, 1), tauxPAS: isFinite(pasT) ? pasT : null };
+    }
+    // Contrôle partiel (bulletin sans l'EP4 du mois d'activité) : seuls les contrôles qui ne dépendent pas de l'activité sont gardés
+    if (docs && docs.partiel) {
+      const horsEP4 = new Set(["Heures supplémentaires", "Concordance EP4 ↔ bulletin", "Contrôle de l'EP4", "Immobilisations sol et délégation"]);
+      for (let i = res.length - 1; i >= 0; i--) if (horsEP4.has(res[i].groupe) || ["pv", "pvtaux"].includes(res[i].id)) res.splice(i, 1);
     }
     return { attendu: A, resultats: res, synthese: {
       ok: res.filter(r => r.statut === "ok").length, ecarts: ecarts.length,

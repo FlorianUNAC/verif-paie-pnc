@@ -483,8 +483,10 @@
     c.couverture("bilan", "periode", `Bulletins ${de(periode)}${o.ref ? ` · dossier n° ${o.ref}` : ""}`, logo, 66);
     c.cartouches(c.blocAdherent(id, `${pluriel(R.mois, "bulletin vérifié", "bulletins vérifiés")}`), c.blocDelegue(d, `Bilan du ${auj}`));
     c.paragraphe(id.prenom ? `Bonjour ${id.prenom},` : "Bonjour,");
+    const nPartiel = o.lignes.filter(l => l.v && l.partiel).length, nSans = o.lignes.filter(l => l.v && l.sansActivite).length;
+    const precis = [nSans ? `${nSans} mois sans activité, donc sans EP4` : "", nPartiel ? `${nPartiel} mois dont l'EP4 manque, vérifié${nPartiel > 1 ? "s" : ""} sur le bulletin seul` : ""].filter(Boolean).join(" ; ");
     c.paragraphe(R.mois > 1
-      ? `À votre demande, j'ai examiné vos ${R.mois} bulletins de paie ${de(periode)}. J'ai rapproché chacun d'eux, vol par vol, de l'EP4 du mois précédent, puis recalculé ses lignes selon l'accord collectif PNC 2023-2028. Voici le bilan de la période.`
+      ? `À votre demande, j'ai examiné vos ${R.mois} bulletins de paie ${de(periode)}. J'ai rapproché chacun d'eux, vol par vol, de l'EP4 du mois précédent${precis ? ` (${precis})` : ""}, puis recalculé ses lignes selon l'accord collectif PNC 2023-2028. Voici le bilan de la période.`
       : `À votre demande, j'ai examiné votre bulletin de paie ${de(periode)}. Je l'ai rapproché, vol par vol, de l'EP4 du mois précédent, puis recalculé ses lignes selon l'accord collectif PNC 2023-2028.`);
     c.y += 2;
 
@@ -500,10 +502,10 @@
     const resultat = l => {
       if (!l.bulletins.length) return ["", "Bulletin manquant", ""];
       if (!l.v) return ["", `EP4 ${de(nm(l.ymA))} manquante`, ""];
-      const nE = l.v.resultats.filter(r => r.statut === "ecart").length, nV = l.v.resultats.filter(r => r.statut === "verif").length;
-      return nE ? ["ecart", `${nE} écart${nE > 1 ? "s" : ""}`, nV ? `+ ${nV} à vérifier` : ""] : nV ? ["verif", `${nV} à vérifier`, ""] : ["ok", "Conforme", ""];
+      const nE = l.v.resultats.filter(r => r.statut === "ecart").length, nV = l.v.resultats.filter(r => r.statut === "verif").length, pa = l.partiel ? "sans EP4" : "";
+      return nE ? ["ecart", `${nE} écart${nE > 1 ? "s" : ""}`, [nV ? `+ ${nV} à vérifier` : "", pa].filter(Boolean).join(" · ")] : nV ? ["verif", `${nV} à vérifier`, pa] : ["ok", "Conforme", pa];
     };
-    const corps = o.lignes.map(l => { const [st, txt, extra] = resultat(l); return { st, extra, cells: [P(nm(l.ymP)), P(l.ep4 ? nm(l.ymA) : "-"), P(txt),
+    const corps = o.lignes.map(l => { const [st, txt, extra] = resultat(l); return { st, extra, cells: [P(nm(l.ymP)), P(l.ep4 ? nm(l.ymA) : l.sansActivite ? "aucune activité" : "EP4 manquante"), P(txt),
       P(l.v && l.v.synthese.enDefaveur ? VP.fmtE(l.v.synthese.enDefaveur) : "-"), P(l.rappels && l.rappels.n ? (Math.abs(l.rappels.total) >= 0.01 ? VP.fmtE(l.rappels.total) : "solde nul") : "-")] }; });
     c.tableau({
       head: [["Bulletin", "Activité (EP4)", "Résultat", "En votre défaveur", "Rappels d'anciens mois"]],
@@ -523,6 +525,34 @@
       }
     });
     c.y += 4;
+
+    // Vérifications effectuées, domaine par domaine, sur toute la période
+    const CONTENU = { "Primes de vol": "Primes de vol d'activité, salaire mensuel minimum garanti (SMMG), minimum garanti maladie, garantie mensuelle de rémunération",
+      "Heures supplémentaires": "Seuil d'heures supplémentaires et heures sup dues", "Concordance EP4 ↔ bulletin": "Report des PV et des heures créditées de l'EP4 sur le bulletin",
+      "Immobilisations sol et délégation": "Journées sol, jours de délégation, prime journée, indemnités kilométriques", "Contrôle de l'EP4": "Coefficient, total des PV et seuil d'heures sup recalculés",
+      "Éléments fixes": "Traitement fixe et prime de fonction", "Absences": "Congés payés en SGMM, maintien pendant les absences",
+      "Arrêt maladie": "Jours d'arrêt, carence, IJ versées par l'Assurance Maladie, retenue des IJ sur le bulletin", "Calcul des lignes": "Quantité × valeur unitaire = montant, ligne par ligne",
+      "Totaux": "Total brut et net avant impôt", "Cotisations et DFS": "Assiette, déduction forfaitaire spécifique (DFS), plafond, retraite CRPN, montant des cotisations",
+      "Prélèvement à la source": "Taux, base et montant de l'impôt, net payé" };
+    const ctl = o.lignes.filter(l => l.v);
+    const domaines = ORDRE.filter(g => CONTENU[g]).map(g => {
+      const mois = ctl.filter(l => l.v.resultats.some(r => r.groupe === g));
+      const rs = mois.flatMap(l => l.v.resultats.filter(r => r.groupe === g));
+      const nE = rs.filter(r => r.statut === "ecart").length, nV = rs.filter(r => r.statut === "verif").length;
+      return { g, n: mois.length, pts: rs.length, st: nE ? "ecart" : nV ? "verif" : "ok", txt: nE ? `${nE} écart${nE > 1 ? "s" : ""}` : nV ? `${nV} à vérifier` : "Conforme" };
+    }).filter(x => x.n);
+    if (domaines.length) {
+      c.bandeau("verifications", "", Math.min(150, 40 + domaines.length * 11));
+      c.tableau({
+        head: [["Domaine", "Ce qui a été vérifié", "Mois", "Résultat"]],
+        body: domaines.map(x => [P(x.g), P(CONTENU[x.g]), P(String(x.n)), P(x.txt)]),
+        styles: { font: "VPT1", fontSize: 8.4, textColor: ENCRE, cellPadding: { top: 1.5, bottom: 1.5, left: 3, right: 3 }, valign: "middle" },
+        columnStyles: { 0: { fontStyle: "bold", cellWidth: 40 }, 1: {}, 2: { halign: "center", cellWidth: 14 }, 3: { cellWidth: 30 } },
+        didParseCell: d2 => { if (d2.column.index === 2) d2.cell.styles.halign = "center"; if (d2.section === "body" && d2.column.index === 3) d2.cell.styles.textColor = BLANC; },
+        didDrawCell: d2 => { if (d2.section === "body" && d2.column.index === 3) { const x = domaines[d2.row.index]; c.pastille(d2.cell.x + 3, d2.cell.y + d2.cell.height / 2, x.st, true, P(x.txt)); } }
+      });
+      c.y += 4;
+    }
 
     // Détail par mois
     const aDetailler = o.lignes.filter(l => l.v && l.v.resultats.some(r => r.statut === "ecart" || r.statut === "verif"));
@@ -554,6 +584,17 @@
         : `Pour chaque mois concerné, je vous ai préparé ${quoi} détaillée, adressée à la gestion PNC. Il vous suffit de la signer et de la transmettre depuis EasyRH (Je contacte mon service gestion), avec le bulletin et l'EP4 du mois. Tenez-moi informé(e) des réponses.`);
       if (limite) c.paragraphe(`Un élément de salaire se réclame pendant trois ans (article L3245-1 du Code du travail) : les éléments du bulletin ${de(nm(premier.ymP))} restent réclamables jusqu'à fin ${limite} environ.`, 9.5, false, GRIS);
     } else c.paragraphe("Vos bulletins ne nécessitent aucune démarche. Je vous conseille de conserver ce bilan avec vos bulletins et vos EP4 : un élément de salaire peut être réclamé pendant trois ans (article L3245-1 du Code du travail).");
+    const manquantes = o.lignes.filter(l => l.bulletins.length && !l.ep4 && !l.sansActivite).map(l => nm(l.ymA));
+    const sansBulletin = o.lignes.filter(l => !l.bulletins.length).map(l => nm(l.ymP));
+    const enListe = a => a.length > 1 ? a.slice(0, -1).join(", ") + " et " + a[a.length - 1] : a[0] || "";
+    const complM = o.lignes.filter(l => l.v && l.v.resultats.some(r => r.id === "complementaire")).map(l => nm(l.ymP));
+    const besoins = [];
+    if (manquantes.length) besoins.push(`${manquantes.length > 1 ? "les EP4 des mois de" : "l'EP4 du mois de"} ${enListe(manquantes)}`);
+    if (complM.length) besoins.push(`${complM.length > 1 ? "les bulletins complémentaires" : "le bulletin complémentaire"} ${enListe(complM.map(m => de(m)))}`);
+    if (sansBulletin.length) besoins.push(`${sansBulletin.length > 1 ? "les bulletins" : "le bulletin"} ${enListe(sansBulletin.map(m => de(m)))}`);
+    if (besoins.length) c.paragraphe(`Pour compléter ce bilan, apportez-moi ${enListe(besoins)} (MyPeopleDoc).` +
+      (manquantes.length ? ` Sans ${manquantes.length > 1 ? "ces EP4" : "cet EP4"}, je n'ai pu vérifier sur ${manquantes.length > 1 ? "ces mois" : "ce mois"} que le bulletin (garanties, arrêts, cotisations, impôt), pas les primes de vol ni les heures supplémentaires.` : "") +
+      (complM.length ? ` Les totaux ${complM.length > 1 ? "des bulletins" : "du bulletin"} ${enListe(complM.map(m => de(m)))} montrent qu'un second bulletin a été émis pour ce mois.` : ""));
     c.y += 2;
     c.place(30);
     c.paragraphe("Je reste à votre disposition pour en parler, à la permanence ou par téléphone.");

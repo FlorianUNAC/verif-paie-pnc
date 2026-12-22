@@ -667,7 +667,8 @@
 
   /* ---------- Résultats ---------- */
   function majResultats() {
-    const v = VP.verifier(entrees(), etat.bulletin.lignes, etat.bulletin.totaux, { infos: etat.bulletin.infos, observations: etat.bulletin.observations, cotisations: etat.bulletin.cotisations });
+    const partielM = etat.activite.mode === "ep4" && !etat.activite.ep4 && etat.bulletin.lignes.length > 0;   // bulletin sans son EP4
+    const v = VP.verifier(entrees(), etat.bulletin.lignes, etat.bulletin.totaux, { infos: etat.bulletin.infos, observations: etat.bulletin.observations, cotisations: etat.bulletin.cotisations, partiel: partielM });
     if (v.attendu.regimeCorrige && etat.profil.regime !== v.attendu.regime) { etat.profil.regime = v.attendu.regime; (etat.profil.detecte = etat.profil.detecte || {}).regime = "EP4"; majProfilUI(); sauver(); }   // régime lu sur l'EP4
     // DFS : un abattement constaté sur le bulletin indique que l'adhérent l'a acceptée (sauf choix saisi dans le profil)
     const rd = v.resultats.find(r => r.id === "dfs"), dt = etat.profil.detecte = etat.profil.detecte || {};
@@ -844,11 +845,14 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
       } else if (r.type === "scan") bilan.push(`<span style="color:var(--verif)">${esc(f.name)} : PDF image (scan ou photo), illisible. Utilisez le PDF d'origine.</span>`);
     }
     const mois = [...new Set([...Object.keys(B), ...Object.keys(E).map(k => VP.ymAjoute(k, 1))])].sort();
+    // Régime (MC/LC) lu sur les EP4 du dépôt : il sert aussi aux mois dont l'EP4 manque
+    const regE = Object.keys(E).sort().reverse().map(k => E[k].regime).find(Boolean);
+    if (regE) { etat.profil.regime = regE; (etat.profil.detecte = etat.profil.detecte || {}).regime = "EP4"; }
     const sauve = JSON.stringify({ activite: etat.activite, bulletin: etat.bulletin });
     const lignes = [];
     for (const ymP of mois) {
       const ymA = VP.ymAjoute(ymP, -1), ep = E[ymA] || null, bs = B[ymP] || [];
-      let v = null, rappels = null, jeu = null, sansActivite = false;
+      let v = null, rappels = null, jeu = null, sansActivite = false, partiel = false;
       if (bs.length) {
         chargerMois(ep, bs, ymP);
         rappels = rappelsAnciens(etat.bulletin.lignes, ymA);
@@ -857,9 +861,13 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
         if (ep || sansActivite) {
           v = VP.verifier(entrees(), etat.bulletin.lignes, etat.bulletin.totaux, { infos: etat.bulletin.infos, observations: etat.bulletin.observations, cotisations: etat.bulletin.cotisations });
           jeu = jeuDeTest(v);
+        } else {
+          // EP4 absente : contrôle partiel du bulletin (garanties, arrêts et IJ, fixe, totaux, cotisations, impôt)
+          partiel = true;
+          v = VP.verifier(entrees(), etat.bulletin.lignes, etat.bulletin.totaux, { infos: etat.bulletin.infos, observations: etat.bulletin.observations, cotisations: etat.bulletin.cotisations, partiel: true });
         }
       }
-      lignes.push({ ymP, ymA, ep4: ep, bulletins: bs, v, rappels, jeu, sansActivite });
+      lignes.push({ ymP, ymA, ep4: ep, bulletins: bs, v, rappels, jeu, sansActivite, partiel });
     }
     const s0 = JSON.parse(sauve); etat.activite = s0.activite; etat.bulletin = s0.bulletin;
     lot = { lignes, le: new Date() };
@@ -896,11 +904,12 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
       if (!l.bulletins.length) return `<span class="etiq muet">Bulletin manquant</span>`;
       if (!l.v) return `<span class="etiq muet">EP4 de ${esc(VP.ymLong(l.ymA))} manquante</span>`;
       const nE = l.v.resultats.filter(r => r.statut === "ecart").length, nV = l.v.resultats.filter(r => r.statut === "verif").length;
-      return nE ? `<span class="etiq ecart">${nE} écart${nE > 1 ? "s" : ""}</span>${nV ? ` <span class="etiq verif">${nV} à vérifier</span>` : ""}` : nV ? `<span class="etiq verif">${nV} à vérifier</span>` : `<span class="etiq ok">Conforme</span>`;
+      const part = l.partiel ? `<div class="src">sans EP4 : contrôle partiel du bulletin</div>` : "";
+      return (nE ? `<span class="etiq ecart">${nE} écart${nE > 1 ? "s" : ""}</span>${nV ? ` <span class="etiq verif">${nV} à vérifier</span>` : ""}` : nV ? `<span class="etiq verif">${nV} à vérifier</span>` : `<span class="etiq ok">Conforme</span>`) + part;
     };
     $("#lot-corps").innerHTML = lot.lignes.map(l => `<tr>
       <td><b>${esc(nomMois(l.ymP))}</b>${l.bulletins.length > 1 ? `<div class="src">+ complémentaire</div>` : ""}</td>
-      <td>${l.ep4 ? esc(nomMois(l.ymA)) : l.sansActivite ? "aucune activité" : "–"}</td>
+      <td>${l.ep4 ? esc(nomMois(l.ymA)) : l.sansActivite ? "aucune activité" : `<span class="src">EP4 ${esc(deMois(nomMois(l.ymA)))} manquante</span>`}</td>
       <td>${badge(l)}</td>
       <td class="c">${l.v && l.v.synthese.enDefaveur ? VP.fmtE(l.v.synthese.enDefaveur) : "–"}</td>
       <td class="c">${l.rappels && l.rappels.n ? `${Math.abs(l.rappels.total) >= 0.01 ? VP.fmtE(l.rappels.total) : `${l.rappels.n} ligne${l.rappels.n > 1 ? "s" : ""}, solde nul`}<div class="src">${l.rappels.mois.map(m => esc(nomMois(m))).join(", ")}</div>` : "–"}</td>
