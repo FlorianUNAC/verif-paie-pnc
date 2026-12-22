@@ -247,6 +247,8 @@
       a.prolongation = !!(prec && a.d0 <= prec.d1 + 1 && prec.type === a.type);
       a.debutInitial = a.prolongation ? prec.debutInitial : a.du;
       a.carence = [];
+      // IJ versées dès le 1er jour sur le relevé : prolongation d'un arrêt antérieur (pas de nouvelle carence)
+      if (!a.prolongation && a.type === "maladie" && ij.some(x => x.du <= a.du && x.au >= a.du)) { a.prolongation = true; a.ijDesJ1 = true; }
       if (a.type === "maladie" && !a.prolongation) for (let d = a.d0; d < a.d0 + REGLES.ij.carence && d <= a.d1; d++) a.carence.push(d);
       prec = a;
     }
@@ -297,7 +299,7 @@
     const obs = (p.observations || []).filter(o => o && o.du && o.au && p.ymActivite);
     const joursObs = re => obs.filter(o => re.test(String(o.libelle || "").toUpperCase())).reduce((s, o) => s + joursDansMois(o.du, o.au, p.ymActivite), 0);
     const jSansCertif = joursObs(/MAL\.?\s?S\/?\s?CERTIF|SANS CERTIF/);
-    if (!jMaladie && ep4) jMaladie = joursObs(/^MALADIE/);
+    if (!jMaladie && ep4) jMaladie = joursObs(/^MAL(ADIE)?\b(?!\.?\s?S\/?\s?CERTIF)/);
     if (!jMaladie && AR) jMaladie = AR.parType.maladie;
 
     let hcVolR, hcVolD, hcSolR, hcSolD, pvNuit, pvNuitAncien, unites10, hNuit, rotations = [], recalcul = null, kEP4 = null;
@@ -369,7 +371,7 @@
       rotations, hcVolR, hcVolD, hcSolR, hcSolD, hcR, hcD, hNuit,
       pvHC, pvNuit, pv10, unites10, pvMaladie, pvActivite, pvActiviteAncien, regimeAutre, coefAutre, pvActiviteAutre,
       arrets: AR, jMaladie, jAT,
-      presence, mg, pvDues, pvDuesAncien, garantieAppliquee,
+      presence, nb30EP4: ep4 ? ((ep4.totaux || {}).nb30 ?? null) : null, mg, pvDues, pvDuesAncien, garantieAppliquee,
       seuilBase, seuil, joursAbattement, hs, hsMontantEstime, hsTaux, jSansCertif,
       tf, pvei, tfAttendu, joursNonPayes, primeFonction, primeFonctionRef, primeCCdeclenche,
       joursSGMM, sgmmJour, jMaladie, jConges
@@ -422,11 +424,16 @@
     }
 
     /* 2. Primes de vol et minimum garanti */
-    const lpv = deType("pv"), lgar = deType("garantie");
-    const jSGMMbul = L.filter(l => /SGMM/i.test(l.libelle) && !/^(RAP|REG)/.test(l.code || "")).reduce((x, l) => x + (val(l, "nombre") || 0), 0);
-    const jArret = (A.jMaladie || 0) + (A.jAT || 0);
-    const presMG = Math.max(0, Math.min(A.presence + (A.jMaladie || 0), 30 - jSGMMbul - jArret));
-    const mgPVm = (A.regime === "LC" ? REGLES.mgCoefLC : 1) * presMG * REGLES.mgPV / 30;
+    // Lignes du mois d'activité : sans code, ou rappel « RAP AAAAMM » du mois d'activité (les éléments variables sont payés le mois suivant)
+    const moisCode = l => { const m = String(l.code || "").match(/(\d{4})(\d\d)/); return m ? `${m[1]}-${m[2]}` : null; };
+    const duMois = l => { const c = moisCode(l); return !c || c === p.ymActivite; };
+    const lpv = deType("pv"), lgar = deType("garantie").filter(duMois);
+    // Salaire mensuel minimum garanti (SMMG) : 85 PV par mois, proratisé par trentièmes.
+    // Jours de présence × 1,127 en long-courrier (× 1 en moyen-courrier) + jours d'arrêt × 1 ; les congés (jours SGMM) n'entrent pas dans le calcul.
+    const jSGMMbul = L.filter(l => /SGMM/i.test(l.libelle) && duMois(l)).reduce((x, l) => x + (val(l, "nombre") || 0), 0);
+    const jMal = A.jMaladie || 0, jATm = A.jAT || 0, kMG = A.regime === "LC" ? REGLES.mgCoefLC : 1;
+    const presMG = A.nb30EP4 !== null && A.nb30EP4 !== undefined ? A.presence : Math.max(0, Math.min(A.presence, 30 - jSGMMbul - jMal - jATm));
+    const mgPVm = (kMG * presMG + jMal) * REGLES.mgPV / 30;
     A.mg = mgPVm; A.presenceMG = presMG; A.pvDues = Math.max(A.pvActivite, mgPVm);
     if (A.pvei > 0 && (A.hcR > 0 || A.mg > 0)) {
       const qte = lpv.reduce((s, l) => s + (val(l, "nombre") ?? (val(l, "montant") || 0) / A.pvei), 0);
@@ -458,34 +465,50 @@
           detail: detail + (couvert && qte < A.pvActivite ? " · Sans effet sur la paie ce mois : le minimum garanti couvre l'écart." : "") +
             (ancien ? ` · Depuis l'activité d'octobre 2026, 1 HC rémunérée = ${fmtC(A.coef)} PV (${A.regime}).` : "") });
       }
-      // Salaire mensuel minimum garanti (SMMG) : proratisé selon les trentièmes de congés (jours SGMM du bulletin) et d'arrêt de travail
+      // Salaire mensuel minimum garanti (SMMG)
       const mgE = mgPVm * A.pvei;
-      const prorata = `${presMG}/30${jSGMMbul ? ` : ${fmtN(jSGMMbul)} j de congés (SGMM)` : ""}${jArret ? `${jSGMMbul ? "," : " :"} ${fmtN(jArret)} j d'arrêt` : ""}`;
-      const calcMG = `${A.regime === "LC" ? `${fmtN(REGLES.mgCoefLC)} × ` : ""}${REGLES.mgPV} PV × ${prorata} = ${fmtPV(mgPVm)} PV × ${fmtE(A.pvei)} = ${fmtE(mgE)}`;
-      // Lignes de garantie du mois (hors rappels) : « COMPLEMENT SALAIRE MENSUEL MINIMUM GARANTI » ou « GARANTIE MENSUELLE REMUNERATION »
-      const lsmmg = lgar.filter(l => /SALAIRE MENSUEL|SMMG|MIN(IMUM|I|\.)? ?GARANTI|GARANTIE MENSUELLE/i.test(l.libelle) && !/^(RAP|REG)/.test(l.code || ""));
-      if (lsmmg.length) {
-        // Montant garanti par Air France : colonne « Quantité » quand elle porte la garantie (> PV payées), sinon PV payées + complément
-        const verse = lsmmg.reduce((x, l) => x + (val(l, "montant") || 0), 0);
-        const base = lsmmg.reduce((x, l) => x + (val(l, "nombre") || 0), 0);
-        const garanti = base > payeE + 0.5 ? base : payeE + verse;
-        const plein = (A.regime === "LC" ? REGLES.mgCoefLC : 1) * REGLES.mgPV * A.pvei, trentAF = plein ? garanti / plein * 30 : 0;
-        const diff = mgE - garanti;
-        add({ id: "mg", groupe: "Primes de vol", statut: diff > 1 ? "ecart" : "ok", impact: diff > 1 ? eur(diff) : 0, attendu: `au moins ${fmtE(mgE)}`, paye: fmtE(garanti),
-          titre: diff > 1 ? `SMMG : ${fmtE(garanti)} garantis au lieu de ${fmtE(mgE)}` : `SMMG appliqué : ${fmtE(garanti)} garantis (complément de ${fmtE(verse)})`,
-          detail: `SMMG calculé : ${calcMG}. Air France garantit ${fmtE(garanti)} (primes de vol payées ${fmtE(payeE)} + complément ${fmtE(verse)}), soit l'équivalent de ${fmtN(arr(trentAF, 2))} trentièmes.` +
-            (diff > 1 ? " Demandez à la gestion PNC le nombre de trentièmes retenus." : (garanti > mgE + 1 ? " Le montant garanti par Air France est supérieur au calcul : rien à réclamer." : "")) +
-            (jDeleg >= REGLES.delegation.seuilGarantie ? ` Avec ${fmtN(jDeleg)} jours de délégation, la garantie de rémunération des représentants s'applique aussi (voir « Immobilisations sol et délégation »).` : "") });
-      } else if (lgar.length) {
-        const garTotal = lgar.reduce((x, l) => x + (val(l, "nombre") || 0), 0);
-        const ok = totalPaye + 0.5 >= Math.max(mgE, A.pvActivite * A.pvei);
-        add({ id: "mg", groupe: "Primes de vol", statut: ok ? "ok" : "verif", impact: 0, attendu: `au moins ${fmtE(Math.max(mgE, A.pvActivite * A.pvei))}`, paye: fmtE(totalPaye),
-          titre: ok ? `Garantie mensuelle appliquée : complément de ${fmtE(garE)}` : `Garantie mensuelle inférieure de ${fmtE(Math.max(mgE, A.pvActivite * A.pvei) - totalPaye)} au minimum calculé`,
-          detail: `Primes de vol garanties : ${fmtE(garTotal || totalPaye)} (PV payées ${fmtE(payeE)} + complément ${fmtE(garE)}) · SMMG : ${calcMG}.` + (ok ? "" : " Demandez le détail du calcul de la garantie à la gestion PNC.") });
-      } else if (lpv.length) {
-        const manque = mgE - totalPaye;
-        if (manque > 0.5) add({ id: "mg", groupe: "Primes de vol", statut: "ecart", impact: eur(manque), titre: "Salaire mensuel minimum garanti non appliqué", attendu: fmtE(mgE), paye: fmtE(totalPaye),
-          detail: `Activité : ${fmtPV(A.pvActivite)} PV ; SMMG : ${calcMG}. Aucune ligne de complément sur le bulletin.` });
+      const calcMG = `(${kMG !== 1 ? `${String(kMG).replace(".", ",")} × ` : ""}${presMG} j de présence${jMal ? ` + ${jMal} j d'arrêt` : ""}) × ${REGLES.mgPV} PV ÷ 30 = ${fmtPV(mgPVm)} PV × ${fmtE(A.pvei)} = ${fmtE(mgE)}` +
+        (jSGMMbul ? ` (${fmtN(jSGMMbul)} j de congés payés en SGMM, hors calcul)` : "");
+      const lSMMG = lgar.filter(l => /SALAIRE MENSUEL|SAL\.? ?MINI|SMMG|MINI(MUM)?\.? ?GARA/i.test(l.libelle) && !/MALADIE/i.test(l.libelle));
+      const lGMR = lgar.filter(l => /GARANTIE MENSUELLE/i.test(l.libelle));
+      const lMal = lgar.filter(l => /MALADIE/i.test(l.libelle));
+      const malE = somme(lMal, "montant");
+      // Minimum garanti maladie : 80 PV par mois, au prorata des jours d'arrêt
+      if (lMal.length) {
+        const jL = lMal.reduce((x, l) => x + (val(l, "nombre") || 0), 0), tauxAtt = REGLES.pvMaladieMois * A.pvei / 30, attE = jMal * tauxAtt, d = attE - malE;
+        add({ id: "mgmal", groupe: "Primes de vol", statut: Math.abs(d) <= 0.5 ? "ok" : d > 0 && jMal ? "ecart" : "verif", impact: d > 0.5 && jMal ? eur(d) : 0,
+          attendu: `${jMal} j × ${fmtE(tauxAtt)} = ${fmtE(attE)}`, paye: `${fmtN(jL)} j = ${fmtE(malE)}`,
+          titre: Math.abs(d) <= 0.5 ? `Minimum garanti maladie conforme (${fmtN(jL)} j × ${fmtE(tauxAtt)})` : `Minimum garanti maladie : ${fmtE(malE)} au lieu de ${fmtE(attE)}`,
+          detail: `Pendant l'arrêt : ${REGLES.pvMaladieMois} PV par mois au prorata des jours, soit ${REGLES.pvMaladieMois} × ${fmtE(A.pvei)} ÷ 30 = ${fmtE(tauxAtt)} par jour · jours d'arrêt en ${ymLong(p.ymActivite)} : ${jMal}.` });
+      }
+      // Garantie mensuelle de rémunération : garantie individuelle sur les jours de présence, comparée aux PV payées
+      let pvGaranties = payeE;
+      if (lGMR.length) {
+        const base = lGMR.reduce((x, l) => x + (val(l, "nombre") || 0), 0), compl = somme(lGMR, "montant"), dGMR = Math.max(0, base - payeE) - compl;
+        pvGaranties = Math.max(payeE, base);
+        const plein = presMG > 0 ? base / presMG * 30 : 0;
+        add({ id: "gmr", groupe: "Primes de vol", statut: Math.abs(dGMR) <= 0.05 ? "ok" : "verif", impact: 0, attendu: fmtE(Math.max(0, base - payeE)), paye: fmtE(compl),
+          titre: Math.abs(dGMR) <= 0.05 ? `Garantie mensuelle de rémunération : ${fmtE(base)} garantis, complément de ${fmtE(compl)}` : `Garantie mensuelle de rémunération : complément de ${fmtE(compl)} au lieu de ${fmtE(Math.max(0, base - payeE))}`,
+          detail: `Montant garanti ${fmtE(base)} − primes de vol payées ${fmtE(payeE)} = ${fmtE(Math.max(0, base - payeE))}.` +
+            (plein ? ` Pour ${presMG} trentièmes de présence, soit ${fmtE(plein)} (${fmtPV(plein / A.pvei)} PV) pour un mois complet. La référence (rémunération moyenne de PNC de même emploi, unité de vol et base) ne figure pas sur le bulletin.` : "") + (jDeleg >= REGLES.delegation.seuilGarantie ? ` Garantie des représentants : ${fmtN(jDeleg)} jours de déprogrammation ce mois.` : "") });
+      }
+      const valeur = pvGaranties + malE;
+      if (lSMMG.length) {
+        const baseAF = lSMMG.reduce((x, l) => x + (val(l, "nombre") || 0), 0), valAF = lSMMG.reduce((x, l) => x + (val(l, "taux") || 0), 0), compl = somme(lSMMG, "montant");
+        const diff = mgE - baseAF, attCompl = Math.max(0, mgE - valeur), dCompl = attCompl - compl;
+        const statut = diff > 1 || dCompl > 1 ? "ecart" : Math.abs(dCompl) > 1 || Math.abs(valAF - valeur) > 1 ? "verif" : "ok";
+        add({ id: "mg", groupe: "Primes de vol", statut, impact: statut === "ecart" ? eur(Math.max(diff, dCompl)) : 0, attendu: `${fmtE(mgE)} (complément ${fmtE(attCompl)})`, paye: `${fmtE(baseAF)} (complément ${fmtE(compl)})`,
+          titre: statut === "ok" ? `SMMG conforme : ${fmtE(baseAF)}, complément de ${fmtE(compl)}` : diff > 1 ? `SMMG retenu par Air France inférieur de ${fmtE(diff)} au calcul` : `Complément SMMG : ${fmtE(compl)} au lieu de ${fmtE(attCompl)}`,
+          detail: `SMMG : ${calcMG}. Air France : ${fmtE(baseAF)} − ${fmtE(valAF)} déjà versés = ${fmtE(compl)}. ` +
+            `Déjà versé selon le calcul : primes de vol ${lGMR.length ? "garanties" : "payées"} ${fmtE(pvGaranties)}${malE ? ` + minimum garanti maladie ${fmtE(malE)}` : ""} = ${fmtE(valeur)}.` +
+            (baseAF > mgE + 1 ? " Air France retient un SMMG supérieur au calcul : rien à réclamer." : "") +
+            (diff > 1 ? " Demandez à la gestion PNC le nombre de trentièmes de présence et d'arrêt retenus." : "") });
+      } else if (valeur + 0.5 < mgE) {
+        add({ id: "mg", groupe: "Primes de vol", statut: "ecart", impact: eur(mgE - valeur), titre: `SMMG non appliqué : il manque ${fmtE(mgE - valeur)}`, attendu: fmtE(mgE), paye: fmtE(valeur),
+          detail: `SMMG : ${calcMG}. Versé : primes de vol ${fmtE(pvGaranties)}${malE ? ` + minimum garanti maladie ${fmtE(malE)}` : ""} = ${fmtE(valeur)}. Aucune ligne « Complément salaire mensuel minimum garanti » sur le bulletin.` });
+      } else if (lgar.length || presMG < 30) {
+        add({ id: "mg", groupe: "Primes de vol", statut: "ok", impact: 0, attendu: `au moins ${fmtE(mgE)}`, paye: fmtE(valeur),
+          titre: `SMMG couvert : ${fmtE(valeur)} versés pour un minimum de ${fmtE(mgE)}`, detail: `SMMG : ${calcMG}. Aucun complément dû.` });
       }
       const tauxLus = [...new Set(lpv.map(l => val(l, "taux")).filter(x => x > 0).map(x => arr(x, 4)))];
       const autres = tauxLus.filter(t => Math.abs(t - A.pvei) > 0.011 && Math.abs(t - A.pvei * A.coef) > 0.011 && Math.abs(t - A.pvei * A.coefAncien) > 0.011);
@@ -681,7 +704,7 @@
       }
       // Garantie de rémunération des représentants (à partir de 3 jours de déprogrammation)
       if (jDeleg >= RD.seuilGarantie) {
-        const lgm = lgar.filter(duMois);
+        const lgm = lgar.filter(l => duMois(l) && /GARANTIE MENSUELLE/i.test(l.libelle));
         const pvE = somme(lpv.filter(duMois), "montant");
         if (lgm.length) {
           const g = lgm[0], q = val(g, "nombre") || 0, cpl = somme(lgm, "montant");
@@ -709,7 +732,7 @@
     const AR = A.arrets;
     if (AR && (AR.joursArret || AR.releve.jours)) {
       const G = "Arrêt maladie", RI = REGLES.ij, ymA = p.ymActivite;
-      const per = AR.aM.map(a => `du ${fmtD(a.du)} au ${fmtD(a.au)}${a.type === "at" ? " (accident du travail)" : ""}${a.prolongation ? " (prolongation)" : ""}`).join(", ");
+      const per = AR.aM.map(a => `du ${fmtD(a.du)} au ${fmtD(a.au)}${a.type === "at" ? " (accident du travail)" : ""}${a.ijDesJ1 ? " (prolongation d'un arrêt antérieur : IJ versées dès le 1er jour)" : a.prolongation ? " (prolongation)" : ""}`).join(", ");
       if (AR.joursArret) {
         const depasse = AR.cumul > RI.maintienJours, effectifs = AR.cumul > RI.effectifsJours;
         add({ id: "arret", groupe: G, statut: depasse ? "verif" : "ok",
@@ -799,7 +822,7 @@
       add({ id: "conges", groupe: "Absences", statut: ok ? "ok" : "verif", attendu: `${joursC} j`, paye: lc.length ? `${fmtH(nbC)} j` : "aucune ligne",
         titre: lc.length ? (ok ? `Congés : ${joursC} jour(s) indemnisé(s)` : `Congés : ${fmtH(nbC)} jour(s) payé(s) pour ${joursC}`) : "Aucune ligne de congés sur le bulletin", detail: det });
     }
-    if (A.jMaladie > 0) add({ id: "maladie", groupe: "Absences", statut: "verif", titre: `${A.jMaladie} jour(s) de maladie : maintien à contrôler`,
+    if (A.jMaladie > 0 && !res.some(r => r.id === "mgmal")) add({ id: "maladie", groupe: "Absences", statut: "verif", titre: `${A.jMaladie} jour(s) de maladie : maintien à contrôler`,
       detail: `Dans la limite de 180 jours : traitement fixe maintenu + forfait de 80 PV par mois au prorata (${fmtPV(REGLES.pvMaladieMois * A.jMaladie / 30)} PV). Les IJSS et la carence apparaissent sur des lignes séparées.` });
 
     /* 7. Totaux */

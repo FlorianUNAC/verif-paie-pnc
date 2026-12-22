@@ -170,33 +170,50 @@ test("assiette des cotisations selon la DFS (acceptée, refusée, plafond attein
   assert.equal(r(ctrl(3300, ""), "dfs").dfsMode, "partielle");
 });
 
-test("SMMG proratisé par les jours de congés SGMM et comparé au complément du bulletin", () => {
-  // LC, 11 jours de congés payés en SGMM (5 + 6) : minimum = 1,127 × 85 PV × 19/30
+const fr = x => x.toFixed(2).replace(".", ",");
+test("SMMG proratisé : congés SGMM hors calcul, complément comparé à la ligne du bulletin", () => {
+  // LC, 11 jours de congés payés en SGMM (5 + 6) : SMMG = 1,127 × 19 × 85 PV ÷ 30
   const p = { ...profilSansEP4("LC", "54,20"), pvei: 25.02 };
-  const pv = 57.99, smmg = 1.127 * 85 * 19 / 30 * 25.02 - pv * 25.02;
-  const lignes = [...lignePV(pv).map(l => l.type === "pv" ? { ...l, taux: "25,02", montant: (pv * 25.02).toFixed(2).replace(".", ",") } : l),
+  const pv = 57.99, pvE = Math.round(pv * 25.02 * 100) / 100, smmg = Math.round(1.127 * 19 * 85 / 30 * 25.02 * 100) / 100;
+  const lignes = [{ libelle: "TRAITEMENT FIXE", type: "fixe", nombre: "", taux: "", montant: "2 150,00" },
+    { libelle: "PAIEMENT PV VOL + MAJO NUIT + V.L.D", type: "pv", nombre: "57,99", taux: "25,02", montant: fr(pvE) },
     { libelle: "COMPLEMENT SGMM", type: "conges", nombre: "5,00", taux: "88,76", montant: "443,80" },
     { libelle: "COMPLEMENT SGMM", type: "conges", nombre: "6,00", taux: "88,76", montant: "532,56" },
-    { libelle: "COMPLEMENT SALAIRE MENSUEL MINIMUM GARANTI", type: "garantie", nombre: "", taux: "", montant: smmg.toFixed(2).replace(".", ",") }];
+    { libelle: "COMPLEMENT SALAIRE MENSUEL MINIMUM GARANTI", type: "garantie", nombre: fr(smmg), taux: fr(pvE), montant: fr(smmg - pvE) }];
   let r = VP.verifier(p, lignes, {}, {}).resultats.find(x => x.id === "mg");
   assert.equal(r.statut, "ok");
-  assert.match(r.detail, /19\/30 : 11 j de congés \(SGMM\)/);
-  // Complément versé trop faible : écart chiffré
-  lignes[4] = { ...lignes[4], montant: "10,00" };
+  assert.match(r.detail, /1,127 × 19 j de présence\) × 85 PV/);
+  assert.match(r.detail, /11 j de congés payés en SGMM/);
+  lignes[4] = { ...lignes[4], nombre: fr(smmg - 100), montant: fr(smmg - 100 - pvE) };
   r = VP.verifier(p, lignes, {}, {}).resultats.find(x => x.id === "mg");
   assert.equal(r.statut, "ecart");
-  assert.ok(Math.abs(r.impact - (smmg - 10)) < 0.02);
+  assert.ok(Math.abs(r.impact - 100) < 0.02);
 });
 
-test("ligne « GARANTIE MENSUELLE REMUNERATION » d'un PNC : montant garanti comparé au SMMG proratisé", () => {
+test("garantie mensuelle de rémunération au-dessus du SMMG : pas de complément SMMG", () => {
   const p = { ...profilSansEP4("LC", "54,20"), pvei: 25.02 };
   const lignes = [{ libelle: "TRAITEMENT FIXE", type: "fixe", nombre: "", taux: "", montant: "2 150,00" },
     { libelle: "PAIEMENT PV VOL + MAJO NUIT + V.L.D", type: "pv", nombre: "57,99", taux: "25,02", montant: "1 450,91" },
     { libelle: "GARANTIE MENSUELLE REMUNERATION", type: "garantie", nombre: "1 804,85", taux: "1450,91", montant: "353,94" },
     { libelle: "COMPLEMENT SGMM", type: "conges", nombre: "5,00", taux: "88,76", montant: "443,80" },
     { libelle: "COMPLEMENT SGMM", type: "conges", nombre: "6,00", taux: "88,76", montant: "532,56" }];
-  const r = VP.verifier(p, lignes, {}, {}).resultats.find(x => x.id === "mg");
-  assert.equal(r.statut, "ok");
-  assert.match(r.titre, /SMMG appliqué : 1.804,85/);
-  assert.match(r.detail, /19\/30/);
+  const res = VP.verifier(p, lignes, {}, {}).resultats;
+  assert.equal(res.find(x => x.id === "mg").statut, "ok");
+  assert.match(res.find(x => x.id === "mg").titre, /SMMG couvert/);
+  assert.equal(res.find(x => x.id === "gmr").statut, "ok");
+});
+
+test("reprise après arrêt maladie (LC, 6 trentièmes de présence, 24 j d'arrêt) : SMMG, minimum maladie et garantie mensuelle", () => {
+  // Bulletin réel de juillet 2026 (activité de juin) : SMMG 2 180,72 = (1,127 × 6 + 24) × 85 ÷ 30 × 25,02
+  const p = { ...profilSansEP4("LC", "14,00"), pvei: 25.02, ymPaie: "2026-07", ymActivite: "2026-06", tf: 2197.98,
+    absences: { conges: "", maladie: "24", maladieLongue: true, at: "", inaptitude: "", sansSolde: "" } };
+  const lignes = [{ libelle: "TRAITEMENT FIXE", type: "fixe", nombre: "2 197,98", taux: "30,00", montant: "2 197,98" },
+    { code: "RAP 202606", libelle: "COMPLEMENT SALAIRE MENSUEL MINIMUM GARANTI", type: "garantie", nombre: "2 180,72", taux: "2114,29", montant: "66,43" },
+    { code: "RAP 202606", libelle: "PAIEMENT PV VOL + MAJO NUIT + V.L.D", type: "pv", nombre: "14,98", taux: "25,02", montant: "374,80" },
+    { code: "RAP 202606", libelle: "MINI GARANTI MALADIE 80 PV", type: "garantie", nombre: "24,00", taux: "66,7200", montant: "1 601,28" },
+    { code: "RAP 202606", libelle: "GARANTIE MENSUELLE REMUNERATION", type: "garantie", nombre: "513,01", taux: "374,80", montant: "138,21" }];
+  const res = VP.verifier(p, lignes, {}, {}).resultats, get = id => res.find(x => x.id === id);
+  assert.equal(get("mg").statut, "ok", get("mg").titre + " · " + get("mg").detail);
+  assert.equal(get("mgmal").statut, "ok");
+  assert.equal(get("gmr").statut, "ok");
 });

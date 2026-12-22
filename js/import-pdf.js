@@ -8,6 +8,8 @@
   function classer(libelle, nbNombres) {
     const L = " " + sansAccent(libelle).replace(/[^A-Z0-9%]+/g, " ") + " ";
     const t = re => re.test(L);
+    if (t(/ PRESTATIONS? (SECURITE SOCIALE|S S|SS|SECU) /)) return "ij";
+    if (t(/ AJUSTEMENT NET /)) return "regul";
     if (t(/ (CSG|CRDS|COTIS|CRPN|PREVOY|MUTUEL|COMPLEMENTAIRE SANTE|FRAIS DE SANTE|CHOMAGE|VIEILLESSE|AGIRC|ARRCO|URSSAF|SECURITE SOCIALE|ASSURANCE|PLAFONNE|DEPLAFONNE|TRANCHE|REDUCTION GENERALE|EXONERATION|FAMILLE )/)) return "cotisation";
     if (t(/ (PRELEVEMENT A LA SOURCE|IMPOT SUR LE REVENU|PAS) /)) return "pas";
     if (t(/ (IJSS|I J S S|IJ|I J|INDEMNITES? JOURNALIERES?|IND JOURNALIERES?) /)) return "ij";

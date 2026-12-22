@@ -370,6 +370,12 @@
         if (t.length < 45 && (m = t.match(RISQUES))) { risque = /accident|professionnelle/i.test(m[1]) ? "at" : /maternit|paternit/i.test(m[1]) ? "maternite" : /th[ée]rapeutique/i.test(m[1]) ? "mtt" : "maladie"; continue; }
         if ((m = t.match(/^r[ée]f\.?\s+(.+)$/i))) { ref = m[1].replace(/\s+/g, " "); continue; }
         if ((m = t.match(/^le (\d\d\/\d\d\/\d{4})\s*:\s*(-?[\d\s]+,\d\d)\s*euro/i))) { const dp = iso(m[1]); res.ij.forEach(x => { if (!x.paiement) x.paiement = dp; }); continue; }
+        // Attestation de paiement : « Maladie du 01/06/2026 au 24/06/2026 : 24 jours à 41,95 euros, soit 1 006,80 euros. »
+        if ((m = t.match(/(maladie professionnelle|maladie|accident du travail|accident de trajet|maternit[ée]|paternit[ée]|temps partiel th[ée]rapeutique)?\s*du (\d\d\/\d\d\/\d{4}) au (\d\d\/\d\d\/\d{4})\s*:\s*(\d+)\s*jours?\s*[àa]\s*(\d[\d\s]*,\d+)\s*euros?,?\s*soit\s*(-?\d[\d\s]*,\d\d)\s*euros?/i))) {
+          const rq = m[1] ? (/accident|professionnelle/i.test(m[1]) ? "at" : /maternit|paternit/i.test(m[1]) ? "maternite" : /th[ée]rapeutique/i.test(m[1]) ? "mtt" : "maladie") : risque;
+          der = { du: iso(m[2]), au: iso(m[3]), jours: +m[4], journalier: num(m[5]), brut: num(m[6]), csg: null, crds: null, pas: null, risque: rq, nature: m[1] || "", ref, paiement };
+          res.ij.push(der); continue;
+        }
         const dates = [...t.matchAll(/\d\d\/\d\d\/\d{4}/g)].map(x => iso(x[0]));
         if (dates.length >= 2) {
           const nums = l.c.filter(c => !/\d\d\/\d\d\/\d{4}/.test(c.s)).map(c => num(c.s)).filter(x => x !== null);

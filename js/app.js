@@ -879,7 +879,7 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
       if (!o || !o.du || !o.au) continue;
       const lib = String(o.libelle || "").toUpperCase();
       if (/S\/?\s?CERTIF|SANS CERTIF/.test(lib)) { A.liste = A.liste.filter(a => !(a.source === "bulletin" && a.du >= o.du && a.au <= o.au)); continue; }
-      const type = /ACCIDENT|MALADIE PRO|\bA\.?T\.?\b/.test(lib) ? "at" : /^MALADIE/.test(lib) ? "maladie" : null;
+      const type = /ACCIDENT|MALADIE PRO|\bA\.?T\.?\b/.test(lib) ? "at" : /^MAL\.? ?IMP|IMPUTABLE AU SERV/.test(lib) && !/NON IMP/.test(lib) ? "at" : /^MAL(ADIE)?\b/.test(lib) ? "maladie" : null;
       if (!type || A.liste.some(a => a.du <= o.du && a.au >= o.au)) continue;
       const ex = A.liste.find(a => a.source === "bulletin" && a.du === o.du);
       if (ex) { if (o.au > ex.au) ex.au = o.au; continue; }
