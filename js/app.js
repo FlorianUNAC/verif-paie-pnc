@@ -138,9 +138,11 @@
     if (!box) return;
     const vu = Object.keys(det).length || po.emploi;
     box.hidden = !vu;
+    const rs = $("#profil-resume"); if (rs) rs.textContent = vu ? (det.regime ? "Lu sur le bulletin et l'EP4. Ouvrez pour corriger." : "Régime à confirmer : importez l'EP4 ou choisissez-le.") : "À saisir sans document : mois contrôlé, contrat et taux de paie.";
+    if (vu && !det.regime && po.emploi) { const pp = $("#panneau-profil"); if (pp) pp.open = true; }
     if (!vu) return;
     const cap = x => String(x || "").toLowerCase().replace(/^\S/, c => c.toUpperCase());
-    const puce = (txt, src) => `<span class="puce${src ? "" : " vide"}">${esc(txt)}${src ? `<i>${esc(SOURCES[src] || src)}</i>` : ""}</span>`;
+    const puce = (txt, src) => `<span class="puce${src && src !== "bulletin" ? "" : " vide"}">${esc(txt)}${src && src !== "bulletin" ? `<i>${esc(SOURCES[src] || src)}</i>` : ""}</span>`;
     const regimeTxt = pr.regime === "LC" ? "Long-courrier" : "Moyen-courrier";
     const items = [];
     if (po.emploi) items.push(puce(cap(po.emploi), "bulletin"));
@@ -151,7 +153,7 @@
     if (po.affectation) items.push(puce(`Affectation ${po.affectation}`, "bulletin"));
     if (pr.dfs) items.push(puce(pr.dfs === "refusee" ? "DFS refusée" : "DFS acceptée", det.dfsSaisi ? "saisi" : (det.dfs || "")));
     items.push(det.regime ? puce(regimeTxt, det.regime) : `<span class="puce a-confirmer">${esc(regimeTxt)} ?<i>régime à confirmer</i></span>`);
-    box.innerHTML = `<b>Profil détecté</b>${items.join("")}` + (det.regime ? "" : `<small>Le bulletin n'indique pas le régime : importez l'EP4 (il fait foi) ou choisissez-le ci-dessous.</small>`);
+    box.innerHTML = items.join("") + (det.regime ? "" : `<small>Le bulletin n'indique pas le régime : importez l'EP4 (il fait foi) ou choisissez-le ci-dessous.</small>`);
     const sr = $('.seg[data-champ="regime"]'); if (sr) sr.classList.toggle("a-confirmer", !det.regime && !!po.emploi);
   }
   function majProfilUI() {
@@ -562,17 +564,37 @@
     initialiserValeurs();
     return { ep4: !!etat.activite.ep4, bulletin: etat.bulletin.lignes.length > 0 };
   }
+  const ICO = {
+    modifier: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>',
+    remplacer: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h13l-3-3M20 16H7l3 3"/></svg>',
+    supprimer: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>'
+  };
   function rendreDepot() {
     const box = $("#docs-importes"); if (!box) return;
     box.hidden = !depot.length;
     if (!depot.length) return;
     const ordre = { bulletin: 0, ep4: 1, ij: 2 };
     const L = [...depot].sort((a, b) => (b.mois || "").localeCompare(a.mois || "") || (ordre[a.type] ?? 3) - (ordre[b.type] ?? 3));
-    const titre = d => d.type === "ep4" ? `EP4 ${deMois(nomMois(d.mois || "0000-01"))}` : d.type === "bulletin" ? `${d.r.meta && d.r.meta.complementaire ? "Bulletin complémentaire" : "Bulletin"} ${deMois(nomMois(d.mois || "0000-01"))}` : d.type === "ij" ? `Relevé d'IJ ${d.mois ? deMois(nomMois(d.mois)) : ""}` : "Document";
+    const type = d => d.type === "ep4" ? "EP4" : d.type === "bulletin" ? (d.r.meta && d.r.meta.complementaire ? "Complém." : "Bulletin") : d.type === "ij" ? "IJ ameli" : "Document";
+    const titre = d => d.type === "ep4" ? `EP4 ${deMois(nomMois(d.mois || "0000-01"))}` : d.type === "bulletin" ? `${d.r.meta && d.r.meta.complementaire ? "Bulletin complémentaire" : "Bulletin"} ${deMois(nomMois(d.mois || "0000-01"))}` : d.type === "ij" ? `Attestation d'IJ${d.mois ? " " + deMois(nomMois(d.mois)) : ""}` : "Document";
     const detail = d => d.type === "bulletin" ? `${(d.r.lignes || []).length} lignes` : d.type === "ep4" ? `${VP.fmtPV(((d.r.totaux || {}).totalPV) || 0)} PV` : d.type === "ij" ? `${(d.r.ij || []).filter(x => x.journalier > 0).length} versement(s)` : "";
-    $("#depot-corps").innerHTML = L.map(d => `<tr><td><b>${esc(titre(d))}</b><small>${esc(d.nom)}${detail(d) ? " · " + esc(detail(d)) : ""}</small></td>
-      <td class="d">${d.type === "ep4" || d.type === "bulletin" ? `<button class="btn fin" type="button" data-doc-modifier="${esc(d.id)}">Modifier</button>` : ""}<button class="btn fin" type="button" data-doc-remplacer="${esc(d.id)}">Remplacer</button><button class="btn fin danger" type="button" data-doc-supprimer="${esc(d.id)}">Supprimer</button></td></tr>`).join("");
-    $("#depot-nb").textContent = `${depot.length} document${depot.length > 1 ? "s" : ""}`;
+    const groupes = [];
+    for (const d of L) { const k = d.mois || ""; let g = groupes.find(x => x.k === k); if (!g) groupes.push(g = { k, docs: [] }); g.docs.push(d); }
+    $("#depot-corps").innerHTML = groupes.map(g => `<div class="depot-mois"><h3>${g.k ? esc(nomMois(g.k).replace(/^./, c => c.toUpperCase())) : "Sans date"}</h3><div class="depot-docs">` +
+      g.docs.map(d => `<div class="doc-ligne" data-doc="${esc(d.id)}"><span class="dt">${esc(type(d))}</span>
+        <span class="dn"><b>${esc(titre(d))}</b><small>${esc(d.nom)}${detail(d) ? ", " + esc(detail(d)) : ""}</small></span>
+        <span class="da">${d.type === "ep4" || d.type === "bulletin" ? `<button class="ico" type="button" data-doc-modifier="${esc(d.id)}" title="Ouvrir pour corriger" aria-label="Ouvrir ${esc(titre(d))} pour corriger">${ICO.modifier}</button>` : ""}<button class="ico" type="button" data-doc-remplacer="${esc(d.id)}" title="Remplacer par un autre fichier" aria-label="Remplacer ${esc(titre(d))}">${ICO.remplacer}</button><button class="ico danger" type="button" data-doc-supprimer="${esc(d.id)}" title="Retirer ce document" aria-label="Retirer ${esc(titre(d))}">${ICO.supprimer}</button></span></div>`).join("") + `</div></div>`).join("");
+    const nb = { bulletin: 0, ep4: 0, ij: 0 }; depot.forEach(d => { nb[d.type] = (nb[d.type] || 0) + 1; });
+    $("#depot-nb").textContent = [nb.bulletin ? `${nb.bulletin} bulletin${nb.bulletin > 1 ? "s" : ""}` : "", nb.ep4 ? `${nb.ep4} EP4` : "", nb.ij ? `${nb.ij} attestation${nb.ij > 1 ? "s" : ""} d'IJ` : ""].filter(Boolean).join(", ");
+  }
+  /* Menu de la barre d'application (téléphone) */
+  function lierMenu() {
+    const bt = $("#menu-app"), box = $("#outils-app"); if (!bt || !box) return;
+    const fermer = () => { box.classList.remove("ouvert"); bt.setAttribute("aria-expanded", "false"); };
+    bt.addEventListener("click", e => { e.stopPropagation(); const o = box.classList.toggle("ouvert"); bt.setAttribute("aria-expanded", String(o)); });
+    box.addEventListener("click", e => { if (e.target.closest("button")) fermer(); });
+    document.addEventListener("click", e => { if (!e.target.closest("#outils-app") && !e.target.closest("#menu-app")) fermer(); });
+    document.addEventListener("keydown", e => { if (e.key === "Escape") fermer(); });
   }
   let aRemplacer = null;
   function lierDepot() {
@@ -607,8 +629,23 @@
     });
   }
 
+  function majDossier() {
+    const box = $("#dossier-id"); if (!box) return;
+    const pr = etat.profil, id = pr.identite || {}, po = pr.poste || {}, b = etat.bulletin;
+    const nom = [id.prenom, (id.nom || "").toUpperCase()].filter(Boolean).join(" ");
+    const cap = x => String(x || "").toLowerCase().replace(/^\S/, c => c.toUpperCase());
+    const attrs = [];
+    if (pr.exemple) attrs.push("Exemple fictif");
+    if (id.matricule) attrs.push(`Matricule ${id.matricule}`);
+    if (po.emploi) attrs.push(cap(po.emploi) + (po.echelon ? `, échelon ${po.echelon}` : ""));
+    if (po.emploi || (pr.detecte || {}).regime) attrs.push(pr.regime === "LC" ? "Long-courrier" : "Moyen-courrier");
+    if (lot && lot.lignes.length) { const ms = lot.lignes.map(l => l.ymP).sort(); attrs.push(`Bulletins de ${nomMois(ms[0])} à ${nomMois(ms[ms.length - 1])}`); }
+    else if (b.meta && b.meta.ymPaie) attrs.push(`Bulletin ${deMois(nomMois(b.meta.ymPaie))}`);
+    box.classList.toggle("vide", !nom);
+    box.innerHTML = `<b>${esc(nom || (b.lignes.length || etat.activite.ep4 ? "Adhérent sans nom" : "Nouveau dossier"))}</b><span class="attributs">${(attrs.length ? attrs : ["Déposez les documents de l'adhérent pour commencer"]).map(x => `<span>${esc(x)}</span>`).join("")}</span>`;
+  }
   function majDocs() {
-    rendreDepot();
+    rendreDepot(); majDossier();
     const e = etat.activite.ep4, b = etat.bulletin, el = $("#docs-etat");
     const puce = (on, txt) => `<span class="doc ${on ? "ok" : ""}"><i>${on ? "✓" : "○"}</i>${txt}</span>`;
     if (el) el.innerHTML = puce(!!e, e ? `EP4 ${VP.ymLong(e.entete.ym || "")}` : "EP4") +
@@ -689,25 +726,39 @@
     const ar = $("#alerte-regime"), det = etat.profil.detecte || {};
     ar.hidden = !(etat.bulletin.meta && etat.bulletin.meta.emploi && !det.regime && !A.ep4);
     if (!ar.hidden) ar.innerHTML = `<b>Régime à confirmer</b> : le bulletin n'indique pas si l'adhérent est moyen ou long-courrier. Le contrôle est fait en <b>${A.regime === "LC" ? "long" : "moyen"}-courrier</b> (1 HC = ${VP.fmtC(A.coef)} PV). Importez son EP4, qui fait foi, ou corrigez le régime dans le profil avant de remettre un document. <button class="btn fin" type="button" data-aller="1">Vérifier le profil</button>`;
-    const manque = s.enDefaveur > 0;
-    $("#synthese").innerHTML = `
-      <div class="tuile principale"><img src="img/${manque ? "reclamation" : "pieces"}.svg" alt=""><div>
-        <span>${manque ? "Écart estimé en défaveur de l'adhérent" : (s.enFaveur ? "Écart estimé en faveur de l'adhérent" : (s.ecarts ? "Points à signaler" : "Résultat du contrôle"))}</span>
-        <b>${manque ? VP.fmtE(s.enDefaveur) : (s.enFaveur ? VP.fmtE(s.enFaveur) : (s.ecarts ? s.ecarts + " écart(s)" : "Aucun écart"))}</b>
-        ${manque && s.enFaveur ? `<span>et ${VP.fmtE(s.enFaveur)} en sa faveur</span>` : ""}
-        ${manque && s.net ? `<span>soit environ ${VP.fmtE(s.net.montant)} net après cotisations${s.net.tauxPAS ? ` et impôt (${VP.fmtN(s.net.tauxPAS)} %)` : ""}</span>` : ""}</div></div>
-      <div class="tuile ok"><b>${s.ok}</b><span>point(s) conforme(s)</span></div>
-      <div class="tuile ecart"><b>${s.ecarts}</b><span>écart(s)</span></div>
-      <div class="tuile verif"><b>${s.verif}</b><span>à vérifier</span></div>`;
+    const manque = s.enDefaveur > 0, cls = s.ecarts ? "ecart" : s.verif ? "verif" : "ok";
+    const plu = (n, un, plusieurs) => `${n} ${n > 1 ? plusieurs : un}`;
+    const titreV = manque ? `${VP.fmtE(s.enDefaveur)} en défaveur de l'adhérent` : s.ecarts ? plu(s.ecarts, "écart relevé", "écarts relevés") : s.verif ? plu(s.verif, "point à vérifier", "points à vérifier") : "Bulletin conforme";
+    const sousV = [
+      manque && s.net ? `Soit environ ${VP.fmtE(s.net.montant)} net après cotisations${s.net.tauxPAS ? ` et impôt (${VP.fmtN(s.net.tauxPAS)} %)` : ""}.` : "",
+      manque && s.enFaveur ? `Et ${VP.fmtE(s.enFaveur)} en sa faveur.` : (!manque && s.enFaveur ? `Écart de ${VP.fmtE(s.enFaveur)} en faveur de l'adhérent.` : ""),
+      s.ecarts && s.verif ? `${plu(s.verif, "autre point", "autres points")} à vérifier.` : "",
+      !s.ecarts && !s.verif ? `${plu(s.ok, "point contrôlé", "points contrôlés")} sans écart.` : "",
+      `Bulletin ${deMois(nomMois(ymPaie()))}, activité ${deMois(nomMois(ymActivite()))}.`
+    ].filter(Boolean).join(" ");
+    const aVoir = v.resultats.map((r, i) => [r, i]).filter(([r]) => r.statut === "ecart" || r.statut === "verif").sort((a, b) => (a[0].statut === "ecart" ? 0 : 1) - (b[0].statut === "ecart" ? 0 : 1));
+    const pointsV = aVoir.length ? `<span class="v-points">${aVoir.slice(0, 4).map(([r, i]) => `<button type="button" data-voir-point="${i}">${esc(r.titre.length > 60 ? r.titre.slice(0, 58) + "…" : r.titre)}</button>`).join("")}${aVoir.length > 4 ? `<button type="button" data-filtre="${s.ecarts ? "ecart" : "verif"}">+ ${aVoir.length - 4} autres</button>` : ""}</span>` : "";
+    $("#synthese").innerHTML = v.resultats.length ? `<div class="verdict ${cls}"><span class="v-ic" aria-hidden="true">${ICONES[cls]}</span><div class="v-texte"><span class="v-titre">${titreV}</span><span class="v-sous">${esc(sousV)}</span>${pointsV}</div></div>` : "";
 
-    const ordre = ["Primes de vol", "Heures supplémentaires", "Concordance EP4 ↔ bulletin", "Immobilisations sol et délégation", "Contrôle de l'EP4", "Éléments fixes", "Absences", "Arrêt maladie", "Calcul des lignes", "Totaux", "Cotisations et DFS", "Prélèvement à la source", "À savoir"];
-    const groupes = ordre.map(g => [g, v.resultats.filter(r => r.groupe === g)]).filter(([, l]) => l.length);
-    $("#resultats").innerHTML = groupes.length ? groupes.map(([g, l]) => `<div class="groupe-res">${g}</div>` + l.map(r => `
-      <div class="res ${r.statut}"><span class="ic">${ICONES[r.statut]}</span>
+    const ordre = ["Primes de vol", "Heures supplémentaires", "Concordance EP4 ↔ bulletin", "Immobilisations sol et délégation", "Contrôle de l'EP4", "Éléments fixes", "Absences", "Arrêt maladie", "Calcul des lignes", "Totaux", "Cotisations et DFS", "Prélèvement à la source", "Autres"];
+    const autres = [...new Set(v.resultats.map(r => r.groupe))].filter(g => !ordre.includes(g));
+    const poids = l => l.some(r => r.statut === "ecart") ? 0 : l.some(r => r.statut === "verif") ? 1 : 2;
+    const groupes = ordre.concat(autres).map(g => [g, v.resultats.map((r, i) => ({ ...r, _i: i })).filter(r => r.groupe === g).sort((a, b) => ({ ecart: 0, verif: 1 }[a.statut] ?? 2) - ({ ecart: 0, verif: 1 }[b.statut] ?? 2))]).filter(([, l]) => l.length)
+      .map((x, k) => [...x, k]).sort((a, b) => poids(a[1]) - poids(b[1]) || a[2] - b[2]);
+    const LIB = { ecart: ["écart", "écarts"], verif: ["à vérifier", "à vérifier"], ok: ["conforme", "conformes"], info: ["info", "infos"] };
+    const etiqs = l => ["ecart", "verif", "ok", "info"].map(k => { const n = l.filter(r => r.statut === k).length; return n ? `<span class="etiq ${k}">${n} ${LIB[k][n > 1 ? 1 : 0]}</span>` : ""; }).join("");
+    $("#resultats").innerHTML = groupes.length ? groupes.map(([g, l]) => `<details class="groupe" data-statuts="${[...new Set(l.map(r => r.statut))].join(" ")}"${l.some(r => r.statut === "ecart" || r.statut === "verif") ? " open" : ""}>
+      <summary><h3>${esc(g)}</h3><span class="compte">${etiqs(l)}</span></summary><div class="liste">` + l.map(r => `
+      <div class="res ${r.statut}" id="point-${r._i}"><span class="ic">${ICONES[r.statut]}</span>
         <div><h4>${esc(r.titre)}</h4>${r.detail ? `<p>${esc(r.detail)}</p>` : ""}</div>
         ${r.statut === "ecart" && r.impact ? `<span class="imp">${r.impact > 0 ? "+" : "−"}${VP.fmtE(Math.abs(r.impact))}${r.estime ? `<span class="est">estimation</span>` : ""}</span>` : ""}
-      </div>`).join("")).join("")
-      : `<div class="carte vide">Renseignez le profil, l'activité et le bulletin de l'adhérent pour lancer le contrôle.</div>`;
+      </div>`).join("") + `</div></details>`).join("")
+      : `<div class="panneau vide">Déposez les documents de l'adhérent, ou saisissez son profil, son activité et son bulletin pour lancer le contrôle.</div>`;
+    const nbT = v.resultats.length, cpt = k => v.resultats.filter(r => r.statut === k).length;
+    $("#filtres").innerHTML = nbT ? [["", "Tous les points", nbT], ["ecart", "Écarts", cpt("ecart")], ["verif", "À vérifier", cpt("verif")], ["ok", "Conformes", cpt("ok")], ["info", "Informations", cpt("info")]]
+      .filter(([k, , n]) => !k || n).map(([k, lib, n]) => `<button type="button" class="filtre ${k}${k === filtreRes || (!k && !filtreRes) ? " on" : ""}" data-filtre="${k}" aria-pressed="${k === filtreRes || (!k && !filtreRes)}">${k ? `<span class="pt"></span>` : ""}${lib} <b>${n}</b></button>`).join("") : "";
+    if (filtreRes && !cpt(filtreRes)) filtreRes = "";
+    appliquerFiltre();
 
     $("#reclam").value = messageReclamation(v);
     $("#imp-sous").textContent = `Bulletin ${deMois(nomMois(ymPaie()))} · activité ${deMois(nomMois(ymActivite()))} · ${A.regime} · ${etat.profil.fonction === "HST" ? "HST/STW" : etat.profil.fonction} · contrôle du ${new Date().toLocaleDateString("fr-FR")}`;
@@ -731,6 +782,29 @@
     $("#delai-reclam").textContent = pl ? ` : pour ce bulletin payé le ${pl[0]}, jusqu'au ${pl[1]}/${pl[2]}/${+pl[3] + 3}` : ` : pour ce bulletin, jusqu'à fin ${nomMois(VP.ymAjoute(ymPaie(), 36))}`;
     $("#msg-pdf").textContent = "";
   }
+
+  let filtreRes = "";
+  function appliquerFiltre() {
+    const box = $("#resultats"); if (!box) return;
+    box.className = filtreRes ? "filtre-" + filtreRes : "";
+    $$("#resultats .groupe").forEach(g => {
+      const a = (g.dataset.statuts || "").split(" ");
+      g.classList.toggle("sans-filtre", !!filtreRes && !a.includes(filtreRes));
+      if (filtreRes && a.includes(filtreRes)) g.open = true;
+    });
+    $$("#filtres .filtre").forEach(b => { const on = (b.dataset.filtre || "") === filtreRes; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+  }
+  document.addEventListener("click", e => {
+    const f = e.target.closest("[data-filtre]"); if (f) { filtreRes = f.dataset.filtre || ""; appliquerFiltre(); }
+    const pt = e.target.closest("[data-voir-point]"); if (!pt) return;
+    const el = document.getElementById("point-" + pt.dataset.voirPoint); if (!el) return;
+    if (filtreRes && !el.classList.contains(filtreRes)) { filtreRes = ""; appliquerFiltre(); }
+    const g = el.closest("details"); if (g) g.open = true;
+    el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
+    el.classList.remove("cible"); void el.offsetWidth; el.classList.add("cible");
+  });
+  window.addEventListener("beforeprint", () => { $$("#resultats details").forEach(d => { d.dataset.avantImpression = d.open ? "1" : ""; d.open = true; }); });
+  window.addEventListener("afterprint", () => { $$("#resultats details").forEach(d => { d.open = d.dataset.avantImpression === "1"; }); });
 
   function messageReclamation(v) {
     const ec = v.resultats.filter(r => r.statut === "ecart"), ve = v.resultats.filter(r => r.statut === "verif");
@@ -898,30 +972,33 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
     return s;
   }
   function rendreLot() {
+    majDossier();
     const bloc = $("#bloc-lot");
     if (!lot || !lot.lignes.length) { bloc.hidden = true; return; }
     bloc.hidden = false;
     const s = resumeLot();
-    $("#lot-synthese").innerHTML = `
-      <div class="tuile principale"><img src="img/${s.defaveur > 0 ? "reclamation" : "pieces"}.svg" alt=""><div><span>${s.defaveur > 0 ? "Écarts estimés en défaveur de l'adhérent" : "Résultat sur la période"}</span><b>${s.defaveur > 0 ? VP.fmtE(s.defaveur) : (s.ecarts ? s.ecarts + " écart(s)" : "Aucun écart")}</b>${s.faveur ? `<span>et ${VP.fmtE(s.faveur)} en sa faveur</span>` : ""}</div></div>
-      <div class="tuile ok"><b>${s.conformes}<small> / ${s.mois}</small></b><span>mois conformes</span></div>
-      <div class="tuile ecart"><b>${s.ecarts}</b><span>écart(s)</span></div>
-      <div class="tuile verif"><b>${s.verif}</b><span>à vérifier</span></div>`;
-    const badge = l => {
-      if (!l.bulletins.length) return `<span class="etiq muet">Bulletin manquant</span>`;
-      if (!l.v) return `<span class="etiq muet">EP4 de ${esc(VP.ymLong(l.ymA))} manquante</span>`;
-      const nE = l.v.resultats.filter(r => r.statut === "ecart").length, nV = l.v.resultats.filter(r => r.statut === "verif").length;
-      const part = l.partiel ? `<div class="src">sans EP4 : contrôle partiel du bulletin</div>` : "";
-      return (nE ? `<span class="etiq ecart">${nE} écart${nE > 1 ? "s" : ""}</span>${nV ? ` <span class="etiq verif">${nV} à vérifier</span>` : ""}` : nV ? `<span class="etiq verif">${nV} à vérifier</span>` : `<span class="etiq ok">Conforme</span>`) + part;
+    const clsP = s.defaveur > 0 || s.ecarts ? "ecart" : s.verif ? "verif" : "ok";
+    const manquants = lot.lignes.filter(l => !l.bulletins.length || (!l.ep4 && !l.sansActivite)).length;
+    $("#lot-synthese").innerHTML = `<div class="verdict ${clsP}"><span class="v-ic" aria-hidden="true">${ICONES[clsP]}</span><div class="v-texte">
+      <span class="v-titre">${s.defaveur > 0 ? `${VP.fmtE(s.defaveur)} en défaveur de l'adhérent` : s.ecarts ? `${s.ecarts} écart${s.ecarts > 1 ? "s" : ""} sur la période` : s.verif ? `${s.verif} point${s.verif > 1 ? "s" : ""} à vérifier` : "Aucun écart sur la période"}</span>
+      <span class="v-sous">${s.conformes} mois conforme${s.conformes > 1 ? "s" : ""} sur ${s.mois} contrôlé${s.mois > 1 ? "s" : ""}${s.ecarts && s.defaveur ? `, ${s.ecarts} écart${s.ecarts > 1 ? "s" : ""}` : ""}${s.verif && (s.ecarts || s.defaveur) ? `, ${s.verif} point${s.verif > 1 ? "s" : ""} à vérifier` : ""}.${manquants ? ` ${manquants} mois incomplet${manquants > 1 ? "s" : ""} : EP4 ou bulletin manquant.` : ""}</span></div></div>`;
+    const ijMois = ym => (etat.arrets.ij || []).some(x => x.journalier > 0 && String(x.du).slice(0, 7) <= ym && String(x.au).slice(0, 7) >= ym);
+    const tuile = l => {
+      const nE = l.v ? l.v.resultats.filter(r => r.statut === "ecart").length : 0, nV = l.v ? l.v.resultats.filter(r => r.statut === "verif").length : 0;
+      const [cls, statut] = !l.bulletins.length ? ["muet", "Bulletin manquant"] : !l.v ? ["muet", "EP4 manquante"] : nE ? ["ecart", `${nE} écart${nE > 1 ? "s" : ""}${nV ? `, ${nV} à vérifier` : ""}`] : nV ? ["verif", `${nV} à vérifier`] : ["ok", "Conforme"];
+      const act = l.ep4 ? `Activité ${deMois(nomMois(l.ymA))}` : l.sansActivite ? "Aucune activité ce mois-là" : `Sans l'EP4 ${deMois(nomMois(l.ymA))}`;
+      const rap = l.rappels && l.rappels.n ? `Rappels ${l.rappels.mois.map(m => nomMois(m)).join(", ")}${Math.abs(l.rappels.total) >= 0.01 ? ` : ${VP.fmtE(l.rappels.total)}` : ", solde nul"}` : "";
+      return `<button type="button" class="mois ${cls}" ${l.bulletins.length ? `data-voir="${l.ymP}" aria-label="Ouvrir le contrôle du bulletin ${esc(deMois(nomMois(l.ymP)))}"` : "disabled"}>
+        <span class="m-nom">${esc(nomMois(l.ymP).replace(/^./, c => c.toUpperCase()))}<small>${esc(act)}</small></span>
+        <span class="m-statut">${esc(statut)}</span>
+        ${l.v && l.v.synthese.enDefaveur ? `<span class="m-montant">${VP.fmtE(l.v.synthese.enDefaveur)} en sa défaveur</span>` : ""}
+        ${l.partiel ? `<span class="m-note">Bulletin vérifié sans l'EP4</span>` : ""}${rap ? `<span class="m-note">${esc(rap)}</span>` : ""}
+        <span class="m-docs"><span class="${l.bulletins.length ? "" : "manque"}">Bulletin${l.bulletins.length > 1 ? " + compl." : ""}</span><span class="${l.ep4 || l.sansActivite ? "" : "manque"}">EP4</span>${ijMois(l.ymA) ? "<span>IJ</span>" : ""}</span>
+      </button>`;
     };
-    $("#lot-corps").innerHTML = lot.lignes.map(l => `<tr>
-      <td><b>${esc(nomMois(l.ymP))}</b>${l.bulletins.length > 1 ? `<div class="src">+ complémentaire</div>` : ""}</td>
-      <td>${l.ep4 ? esc(nomMois(l.ymA)) : l.sansActivite ? "aucune activité" : `<span class="src">EP4 ${esc(deMois(nomMois(l.ymA)))} manquante</span>`}</td>
-      <td>${badge(l)}</td>
-      <td class="c">${l.v && l.v.synthese.enDefaveur ? VP.fmtE(l.v.synthese.enDefaveur) : "–"}</td>
-      <td class="c">${l.rappels && l.rappels.n ? `${Math.abs(l.rappels.total) >= 0.01 ? VP.fmtE(l.rappels.total) : `${l.rappels.n} ligne${l.rappels.n > 1 ? "s" : ""}, solde nul`}<div class="src">${l.rappels.mois.map(m => esc(nomMois(m))).join(", ")}</div>` : "–"}</td>
-      <td class="c">${l.bulletins.length ? `<button class="btn fin" type="button" data-voir="${l.ymP}">Voir le détail →</button>` : ""}</td></tr>`).join("");
-    $("#lot-pied").innerHTML = `<tr><td colspan="3"><b>Total sur ${s.mois} mois contrôlé(s)</b></td><td class="c"><b>${s.defaveur ? VP.fmtE(s.defaveur) : "–"}</b></td><td class="c">${s.rappels ? VP.fmtE(s.rappels) : "–"}</td><td></td></tr>`;
+    $("#lot-corps").innerHTML = lot.lignes.map(tuile).join("");
+    $("#lot-pied").innerHTML = (s.defaveur ? `<span>Total en défaveur de l'adhérent : <b>${VP.fmtE(s.defaveur)}</b></span>` : "") + (s.rappels ? `<span>Rappels d'anciens mois : <b>${VP.fmtE(s.rappels)}</b></span>` : "") +
+      `<span class="legende"><span><i style="background:var(--ok)"></i>Conforme</span><span><i style="background:var(--verif)"></i>À vérifier</span><span><i style="background:var(--ecart)"></i>Écart</span><span><i style="background:var(--ligne-forte)"></i>Incomplet</span></span>`;
     const premier = lot.lignes.find(l => l.bulletins.length);
     if (premier) {
       const lim = new Date(Date.UTC(+premier.ymP.slice(0, 4) + 3, +premier.ymP.slice(5) - 1, 1));
@@ -1486,6 +1563,7 @@ ${nom}${id.matricule ? `\nMatricule ${id.matricule}` : ""}
     });
   }
 
-  remplirSelects(); charger(); lierDelegues(); lierChamps(); lierRotations(); lierBulletin(); lierArrets(); lierRetour(); lierLot(); lierDepot(); initialiserValeurs();
+  remplirSelects(); charger(); lierDelegues(); lierChamps(); lierRotations(); lierBulletin(); lierArrets(); lierRetour(); lierLot(); lierDepot(); lierMenu(); initialiserValeurs();
+  { const pp = $("#panneau-profil"); if (pp && !depot.length && !etat.bulletin.lignes.length && !etat.activite.ep4) pp.open = true; }
   ouvrir($("#fen-test"));
 })();

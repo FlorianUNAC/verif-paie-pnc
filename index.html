@@ -14,26 +14,35 @@
 </head>
 <body>
 
-<header class="hero">
+<header class="barre-app">
   <div class="in">
-    <img class="logo" src="img/logo-unac-blanc.png" alt="UNAC">
-    <div>
-      <h1 class="logotype"><img src="img/verifpaie-blanc.svg" alt="Vérif'Paie PNC"></h1>
-      <p>Vérifiez les bulletins de paie de vos adhérents, sur un mois ou toute une année : rapprochement de l'EP4, heures créditées, primes de vol, heures sup, minimum garanti.</p>
-      <div class="badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Réservé aux délégués UNAC · rien n'est envoyé</div>
+    <a class="marque" href="./" aria-label="Vérif'Paie PNC, accueil"><img class="logo" src="img/logo-unac-blanc.png" alt="UNAC"><img class="logotype" src="img/verifpaie-blanc.svg" alt="Vérif'Paie PNC"></a>
+    <span class="statut-test">Version test</span>
+    <div class="outils-app" id="outils-app">
+      <label class="bd-choix"><span>Dossier suivi par</span><select id="delegue-choix" aria-label="Délégué qui suit le dossier"></select></label>
+      <button class="btn app" type="button" id="nouvel-adherent" title="Nouvel adhérent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="8" r="3.4"/><path d="M3.5 20a6.5 6.5 0 0 1 13 0M19 8v6M16 11h6"/></svg><span class="lib">Nouvel adhérent</span></button>
+      <button class="btn app" type="button" id="ouvrir-suivi" title="Suivi des dossiers"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg><span class="lib">Suivi</span> <span class="compteur" id="nb-dossiers">0</span></button>
+      <button class="btn app" type="button" id="ouvrir-delegues" title="Liste des délégués"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0M16 5.5a3 3 0 0 1 0 5.6M18 19a5 5 0 0 0-2.6-4.4"/></svg><span class="lib">Délégués</span></button>
+      <button class="btn app" type="button" data-lexique title="Lexique des termes de paie"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5M9 7h6"/></svg><span class="lib">Lexique</span></button>
+      <button class="btn app avis" type="button" data-avis><span class="lib">Donner mon avis</span></button>
     </div>
-    <img class="picto" src="img/pieces.svg" alt="">
+    <button class="menu-app" type="button" id="menu-app" aria-expanded="false" aria-controls="outils-app" aria-label="Ouvrir le menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
   </div>
 </header>
 
-<nav class="etapes" aria-label="Étapes">
-  <ol>
-    <li><button data-aller="1" class="on"><span class="n">1</span><span><b>Profil</b><small>Contrat et taux</small></span></button></li>
-    <li><button data-aller="2"><span class="n">2</span><span><b>Activité</b><small>Heures créditées</small></span></button></li>
-    <li><button data-aller="3"><span class="n">3</span><span><b>Bulletin</b><small>Lignes de paie</small></span></button></li>
-    <li><button data-aller="4"><span class="n">4</span><span><b>Résultat</b><small>Analyse et documents</small></span></button></li>
-  </ol>
-</nav>
+<div class="barre-dossier">
+  <div class="in">
+    <div class="dossier-id vide" id="dossier-id"><b>Nouveau dossier</b><span class="attributs"><span>Déposez les documents de l'adhérent pour commencer</span></span></div>
+    <nav class="etapes" aria-label="Étapes du contrôle">
+      <ol>
+        <li><button data-aller="1" class="on"><span class="n">1</span><span class="lib">Documents</span></button></li>
+        <li><button data-aller="2"><span class="n">2</span><span class="lib">Activité</span></button></li>
+        <li><button data-aller="3"><span class="n">3</span><span class="lib">Bulletin</span></button></li>
+        <li><button data-aller="4"><span class="n">4</span><span class="lib">Résultat</span></button></li>
+      </ol>
+    </nav>
+  </div>
+</div>
 
 <main>
   <div class="impression">
@@ -41,53 +50,57 @@
     <div><h1 class="logotype"><img src="img/verifpaie-couleur.svg" alt="Vérif'Paie PNC"></h1><p id="imp-sous"></p></div>
   </div>
 
-  <div class="barre-delegue ecran" id="barre-delegue">
-    <label class="bd-choix"><span>Dossier suivi par</span><select id="delegue-choix"></select></label>
-    <div class="bd-actions">
-      <button class="btn fin" type="button" id="nouvel-adherent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="8" r="3.4"/><path d="M3.5 20a6.5 6.5 0 0 1 13 0M19 8v6M16 11h6"/></svg>Nouvel adhérent</button>
-      <button class="btn fin" type="button" id="ouvrir-delegues"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0M16 5.5a3 3 0 0 1 0 5.6M18 19a5 5 0 0 0-2.6-4.4"/></svg>Délégués</button>
-      <button class="btn sec" type="button" id="ouvrir-suivi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>Suivi des dossiers <span class="compteur" id="nb-dossiers">0</span></button>
-    </div>
-  </div>
   <div class="note-suivi ecran" id="deja-suivi" hidden></div>
   <div class="note-suivi bandeau-exemple ecran" id="bandeau-exemple" hidden><b>Exemple fictif</b> : adhérent et montants inventés (moyen-courrier, primes de vol volontairement calculées avec l'ancien coefficient pour montrer un écart). Les documents portent la mention « Exemple fictif » et ne sont pas inscrits au suivi. <button class="btn fin" type="button" id="quitter-exemple">Quitter l'exemple</button></div>
 
   <!-- ÉTAPE 1 -->
   <section class="etape on" id="etape-1">
-    <div class="carte import-auto">
-      <div class="ia-texte">
-        <h2><span class="pastille"></span><span>Import automatique : un mois ou plusieurs</span></h2>
-        <div class="modes">
-          <div class="mode"><span class="mode-n">Un mois</span><p>L'<b>EP4</b> du mois d'activité et le <b>bulletin</b> du mois suivant.<small>Ex. : EP4 d'octobre et bulletin de novembre. Vous obtenez l'analyse du mois et, si besoin, la demande de régularisation.</small></p></div>
-          <div class="mode"><span class="mode-n">Plusieurs mois</span><p>Tous les <b>EP4</b> et <b>bulletins</b> de l'adhérent en une seule fois, jusqu'à une année.<small>Chaque bulletin est rapproché de l'EP4 du mois précédent. Vous obtenez un tableau mois par mois et le bilan de la période.</small></p></div>
-        </div>
-        <p class="aide">Sélectionnez tous les PDF Air France d'un coup, dans n'importe quel ordre. En cas d'arrêt maladie, ajoutez ses <b>relevés d'IJ ameli</b>. Captures d'écran acceptées : une capture par page entière, nette, sans zoom. L'outil reconnaît chaque document et lance le contrôle.</p>
-        <div class="docs" id="docs-etat"></div>
+    <div class="panneau import">
+      <div class="import-texte">
+        <h2>Documents de l'adhérent</h2>
+        <p class="aide">Déposez tout en une fois, dans n'importe quel ordre : un mois ou toute une année. Chaque bulletin est rapproché de l'EP4 du mois précédent.</p>
+        <ul class="types-doc">
+          <li><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span><span><b>EP4</b>Relevé d'activité du mois (vols, activités sol).</span></li>
+          <li><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h6M9 16h6"/></svg></span><span><b>Bulletins de paie</b>Y compris les bulletins complémentaires.</span></li>
+          <li><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.6-7 10-7 10z"/></svg></span><span><b>Attestations d'IJ ameli</b>En cas d'arrêt maladie ou d'accident du travail.</span></li>
+        </ul>
+        <div class="import-pied"><div class="docs" id="docs-etat"></div></div>
       </div>
-      <label class="depot" id="depot-auto">
+      <label class="depot grand" id="depot-auto">
         <img src="img/factures.svg" alt="">
-        <span><b>Déposer les EP4 et bulletins</b><small>un ou plusieurs mois · PDF ou captures d'écran · lus sur cet appareil</small></span>
+        <span><b>Glissez les PDF ici</b><small>PDF Air France et ameli, ou captures d'écran pleine page. Tout reste sur cet appareil.</small></span>
+        <span class="faux-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg>Choisir les fichiers</span>
         <input type="file" id="fichiers-auto" accept="application/pdf,.pdf,image/*" multiple hidden>
       </label>
       <div class="msg-import" id="msg-auto"></div>
+      <div class="import-pied" style="grid-column:1/-1">Pas de document sous la main ? <button class="lien" id="exemple" type="button">Voir un exemple fictif</button> ou saisissez le profil ci-dessous, puis l'activité et le bulletin.</div>
     </div>
-    <div class="carte" id="docs-importes" hidden>
-      <div class="entete-depot"><h2><span class="pastille"></span><span>Documents importés</span></h2><span class="aide" id="depot-nb"></span></div>
-      <p class="aide">Retirez un document importé par erreur, remplacez-le par la bonne version, ou ouvrez-le pour corriger une valeur (EP4 : étape Activité ; bulletin : étape Bulletin). Le contrôle est recalculé aussitôt.</p>
-      <div class="defile"><table class="tab-ep4 tab-depot"><tbody id="depot-corps"></tbody></table></div>
-      <div class="actions ecran" style="margin-top:8px"><span></span><div class="d"><button class="btn fin danger" type="button" id="depot-vider">Tout retirer</button></div></div>
-      <input type="file" id="depot-remplacer" accept="application/pdf,.pdf,image/*" multiple hidden>
+
+    <div class="panneau" id="bloc-lot" hidden>
+      <div class="panneau-tete">
+        <div><h2>Mois contrôlés</h2><p class="aide">Ouvrez un mois pour voir le détail du contrôle et préparer ses documents.</p></div>
+        <div class="d ecran"><button class="btn fin" type="button" id="lot-fermer">Masquer</button><button class="btn prim" type="button" id="lot-pdf"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Bilan de la période (PDF)</button></div>
+      </div>
+      <div id="lot-synthese"></div>
+      <div class="mois-grille" id="lot-corps"></div>
+      <div class="lot-pied" id="lot-pied"></div>
+      <p class="aide" id="lot-note" style="margin:12px 0 0"></p>
+      <span class="msg-import" id="msg-lot"></span>
     </div>
-    <div class="carte" id="bloc-lot" hidden>
-      <h2><span class="pastille"></span><span>Contrôle sur plusieurs mois</span></h2>
-      <p class="aide">Chaque bulletin est contrôlé avec l'EP4 du mois précédent. Ouvrez un mois pour voir le détail et télécharger sa demande de régularisation.</p>
-      <div class="synthese" id="lot-synthese"></div>
-      <div class="defile"><table class="tab-ep4 tab-lot"><thead><tr><th>Bulletin</th><th>Activité (EP4)</th><th>Résultat</th><th class="c">En défaveur de l'adhérent</th><th class="c">Rappels d'anciens mois</th><th></th></tr></thead><tbody id="lot-corps"></tbody><tfoot id="lot-pied"></tfoot></table></div>
-      <p class="aide" id="lot-note" style="margin-top:10px"></p>
-      <div class="actions ecran" style="margin-top:6px"><span class="msg-import" id="msg-lot" style="margin:0"></span><div class="d"><button class="btn fin" type="button" id="lot-fermer">Masquer</button><button class="btn prim" type="button" id="lot-pdf"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Bilan de la période (PDF)</button></div></div>
-    </div>
-    <div class="grille">
-      <div class="col">
+
+    <details class="panneau repli" id="docs-importes" hidden>
+      <summary><span class="s-texte"><h2>Documents importés</h2><span class="resume" id="depot-nb"></span></span></summary>
+      <div class="contenu">
+        <p class="aide">Retirez un document importé par erreur, remplacez-le par la bonne version, ou ouvrez-le pour corriger une valeur. Le contrôle est recalculé aussitôt.</p>
+        <div class="depot-liste" id="depot-corps"></div>
+        <div class="actions ecran" style="margin-top:10px"><span></span><div class="d"><button class="btn fin danger" type="button" id="depot-vider">Retirer tous les documents</button></div></div>
+        <input type="file" id="depot-remplacer" accept="application/pdf,.pdf,image/*" multiple hidden>
+      </div>
+    </details>
+
+    <details class="panneau repli" id="panneau-profil">
+      <summary><span class="s-texte"><h2>Contrat et taux de l'adhérent</h2><span class="resume" id="profil-resume">Remplis à l'import</span><span class="profil-detecte" id="profil-detecte" hidden></span></span></summary>
+      <div class="contenu">
         <div class="carte">
           <h2><span class="pastille"></span>Quel bulletin contrôlez-vous ?</h2>
           <p class="aide">Les éléments fixes sont payés le mois même ; les primes de vol et les heures sup le mois suivant (M+1).</p>
@@ -100,8 +113,7 @@
 
         <div class="carte">
           <h2><span class="pastille"></span>Contrat de l'adhérent</h2>
-          <p class="aide">Remplis automatiquement à l'import : emploi, niveau, échelon, contrat et temps de travail lus sur le bulletin, régime lu sur l'EP4. Ils fixent le coefficient de primes de vol, le minimum garanti et le seuil d'heures sup.</p>
-          <div class="profil-detecte" id="profil-detecte" hidden></div>
+          <p class="aide">Lus sur le bulletin (emploi, échelon, contrat) et sur l'EP4 (régime). Ils fixent le coefficient de primes de vol, le minimum garanti et le seuil d'heures sup.</p>
           <div class="ligne-seg">
             <div class="champ"><span>Régime</span><div class="seg" data-champ="regime"><button data-v="MC" class="on">Moyen-courrier</button><button data-v="LC">Long-courrier</button></div></div>
             <div class="champ"><span>Fonction</span><div class="seg" data-champ="fonction"><button data-v="HST" class="on">HST / STW</button><button data-v="CC">CC</button><button data-v="CCP">CCP</button></div></div>
@@ -128,21 +140,7 @@
           </div>
         </div>
       </div>
-
-      <aside class="col">
-        <div class="carte" style="background:var(--rose-clair);box-shadow:none">
-          <h2 style="font-size:16px">Comment ça marche</h2>
-          <p class="aide" style="margin:6px 0 10px">Le plus simple : déposez l'<b>EP4</b> et le <b>bulletin</b> ci-dessus. Sinon, saisissez à la main :</p>
-          <ol style="margin:0;padding-left:18px;font-size:13.5px;color:var(--framboise);display:grid;gap:6px">
-            <li>Le profil et les taux de l'adhérent.</li>
-            <li>Ses heures créditées, ou ses rotations une par une.</li>
-            <li>Les lignes du bulletin.</li>
-            <li>L'outil recalcule ce qui est dû et prépare l'analyse et le courrier.</li>
-          </ol>
-          <button class="btn sec" id="exemple" type="button" style="margin-top:14px;width:100%">Voir un exemple fictif</button>
-        </div>
-      </aside>
-    </div>
+    </details>
     <div class="actions"><span></span><div class="d"><button class="btn prim" data-aller="2">Activité <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div></div>
   </section>
 
@@ -277,11 +275,12 @@
 
   <!-- ÉTAPE 4 -->
   <section class="etape" id="etape-4">
-    <p class="aide ecran lien-lexique">HC, PV, TSV, MG… <a href="#" data-lexique>Un terme vous échappe ? Ouvrir le lexique</a></p>
     <div class="note-suivi bandeau-exemple ecran" id="alerte-regime" hidden></div>
     <div class="note-suivi bandeau-exemple ecran" id="alerte-capture" hidden></div>
-    <div class="synthese" id="synthese"></div>
+    <div id="synthese"></div>
+    <div class="filtres ecran" id="filtres" role="toolbar" aria-label="Filtrer les points de contrôle"></div>
     <div id="resultats"></div>
+    <p class="aide ecran lien-lexique">HC, PV, TSV, MG… <a href="#" data-lexique>Un terme vous échappe ? Ouvrir le lexique</a></p>
     <div class="carte" style="margin-top:18px" id="bloc-doc">
       <div class="doc-tete">
         <img src="img/reclamation.svg" alt="" id="doc-picto">
@@ -328,7 +327,6 @@
   </div>
 </footer>
 
-<button class="pastille-test ecran" type="button" data-avis><span>Version test</span>Donner mon avis</button>
 
 <dialog class="fenetre" id="fen-test" aria-labelledby="test-titre">
   <div class="fen-tete"><img src="img/verifpaie-blanc.svg" alt="Vérif'Paie PNC"><span class="badge-test">Version de test</span></div>
@@ -338,7 +336,7 @@
     <p>Vous pouvez vérifier <b>un seul mois</b> (l'EP4 et le bulletin du mois suivant) ou déposer <b>plusieurs mois d'un coup</b> pour obtenir un bilan de la période. Choisissez en haut de l'écran le délégué qui suit le dossier : chaque document remis est inscrit au suivi des dossiers.</p>
     <div class="fen-encart">
       <b>Votre retour d'expérience est essentiel</b>
-      <p>À la fin de votre essai, dites-nous si le contrôle était juste, ce qui vous a gêné et ce qui manque. Le bouton <b>« Donner mon avis »</b> reste accessible en bas à droite de l'écran.</p>
+      <p>À la fin de votre essai, dites-nous si le contrôle était juste, ce qui vous a gêné et ce qui manque. Le bouton <b>« Donner mon avis »</b> reste accessible en haut de l'écran.</p>
     </div>
     <p class="fen-note">Les documents de l'adhérent restent sur cet appareil : rien n'est envoyé.</p>
   </div>
